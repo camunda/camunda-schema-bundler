@@ -140,6 +140,69 @@ describe('extractMetadata emits cli', () => {
     expect(() => extractMetadata(dangling, {}, 'h')).toThrow(/Unresolved parameter \$ref/);
   });
 
+  it('resolves encoded and aliased requestBody/response $refs, throwing on dangling or cyclic chains', () => {
+    const spec = (requestBodies: Record<string, unknown>, responses: Record<string, unknown>) => ({
+      paths: {
+        '/t': {
+          post: {
+            operationId: 'postT',
+            requestBody: { $ref: '#/components/requestBodies/a~1b' },
+            responses: { '200': { $ref: '#/components/responses/R%2E1' } },
+          },
+        },
+      },
+      components: {
+        schemas: { 'Org/Body': { properties: { name: {} } }, 'U.V': { type: 'object' }, Out: { type: 'object' } },
+        requestBodies,
+        responses,
+      },
+    });
+    const body = {
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/Org~1Body' },
+        },
+      },
+    };
+    const resp = { content: { 'application/json': { schema: { $ref: '#/components/schemas/Out' } } } };
+    const op = extractMetadata(
+      spec({ 'a/b': { $ref: '#/components/requestBodies/Real' }, Real: body }, { 'R.1': { $ref: '#/components/responses/R2' }, R2: resp }),
+      {},
+      'h'
+    ).operations[0];
+    expect(op.requestBodyContentTypes).toEqual(['application/json']);
+    expect(op.requestBodySchemaRef).toBe('Org/Body');
+    expect(op.successResponseSchemaRef).toBe('Out');
+    expect(() => extractMetadata(spec({}, { 'R.1': resp }), {}, 'h')).toThrow(
+      /Unresolved requestBody \$ref '#\/components\/requestBodies\/a~1b' in POST \/t/
+    );
+    expect(() => extractMetadata(spec({ 'a/b': body }, {}), {}, 'h')).toThrow(/Unresolved response \$ref/);
+    const cyc = spec({ 'a/b': { $ref: '#/components/requestBodies/X' }, X: { $ref: '#/components/requestBodies/a~1b' } }, { 'R.1': resp });
+    expect(() => extractMetadata(cyc, {}, 'h')).toThrow(/Cyclic requestBody \$ref chain in POST \/t/);
+  });
+
+  it('decodes union variant schema $refs and throws on non-schema variant refs', () => {
+    const s = (variantRef: string) => ({
+      paths: {
+        '/u': {
+          post: {
+            operationId: 'postU',
+            requestBody: {
+              content: {
+                'application/json': {
+                  schema: { oneOf: [{ $ref: variantRef }, { $ref: '#/components/schemas/B' }] },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: { schemas: { 'A/x': { type: 'object' }, B: { type: 'object' } } },
+    });
+    expect(extractMetadata(s('#/components/schemas/A~1x'), {}, 'h').operations[0].requestBodyUnionRefs).toEqual(['A/x', 'B']);
+    expect(() => extractMetadata(s('https://x/s.json'), {}, 'h')).toThrow(/https:\/\/x\/s\.json/);
+  });
+
   it('collects body fields through encoded schema $refs and keeps $ref siblings', () => {
     const s = (schema: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
       paths: {

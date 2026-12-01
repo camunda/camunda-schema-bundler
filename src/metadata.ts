@@ -466,9 +466,13 @@ function extractOperations(
         // Resolve `requestBody` itself if it points at
         // `#/components/requestBodies/...` so that the rest of this block
         // sees the actual content map.
-        const rb = resolveComponentRef(
+        const rb = resolveComponentRefChain(
           op['requestBody'] as Record<string, unknown>,
-          componentRequestBodies
+          componentRequestBodies,
+          REQUEST_BODY_REF_PREFIX,
+          'requestBody',
+          `${method.toUpperCase()} ${pathStr}`,
+          true
         );
         const content = rb?.['content'] as Record<string, unknown> | undefined;
         if (content) {
@@ -482,7 +486,7 @@ function extractOperations(
             const rawSchema = media?.['schema'] as Record<string, unknown> | undefined;
             const ref = rawSchema?.['$ref'];
             if (typeof ref === 'string') {
-              requestBodySchemaRef = ref.split('/').pop();
+              requestBodySchemaRef = schemaRefNameOf(ref, `${method.toUpperCase()} ${pathStr} requestBody`);
               break;
             }
           }
@@ -506,8 +510,8 @@ function extractOperations(
               requestBodyUnion = true;
               for (const v of variants) {
                 if (v['$ref'] && typeof v['$ref'] === 'string') {
-                  const refName = (v['$ref'] as string).split('/').pop()!;
-                  requestBodyUnionRefs.push(refName);
+                  const refName = schemaRefNameOf(v['$ref'] as string, `${method.toUpperCase()} ${pathStr} requestBody union`);
+                  if (refName !== undefined) requestBodyUnionRefs.push(refName);
                 }
               }
             }
@@ -551,9 +555,13 @@ function extractOperations(
           // Resolve `responses[<status>]` if it points at
           // `#/components/responses/...` so a factored-out response still
           // exposes its content schema $ref.
-          const resp = resolveComponentRef(
+          const resp = resolveComponentRefChain(
             responses[statuses[0].key] as Record<string, unknown> | undefined,
-            componentResponses
+            componentResponses,
+            RESPONSE_REF_PREFIX,
+            'response',
+            `${method.toUpperCase()} ${pathStr} response ${statuses[0].key}`,
+            true
           );
           const respContent = resp?.['content'] as
             | Record<string, unknown>
@@ -567,7 +575,7 @@ function extractOperations(
               | undefined;
             const ref = schema?.['$ref'];
             if (typeof ref === 'string') {
-              successResponseSchemaRef = ref.split('/').pop();
+              successResponseSchemaRef = schemaRefNameOf(ref, `${method.toUpperCase()} ${pathStr} response ${statuses[0].key}`);
             }
           }
         }
@@ -740,35 +748,66 @@ function decodeComponentRefName(ref: string, prefix: string): string | undefined
 }
 
 const PARAMETER_REF_PREFIX = '#/components/parameters/';
+const REQUEST_BODY_REF_PREFIX = '#/components/requestBodies/';
+const RESPONSE_REF_PREFIX = '#/components/responses/';
 
 /**
- * Resolve a Parameter Object that may be a (chain of) `#/components/parameters/`
- * `$ref`s to its terminal Parameter Object. Names are decoded per RFC 6901;
- * an unresolvable target or a cyclic chain throws.
+ * Resolve an object that may be a (chain of) `<prefix><name>` `$ref`s into
+ * `bucket` to its terminal object. Names are decoded per RFC 6901. A dangling
+ * bucket entry, a cyclic chain or a non-local ref throws. A local pointer
+ * outside the bucket (path-local or interior, only left in place under an
+ * explicit bundler bypass option) returns undefined when `allowForeign` is set.
  */
-function resolveParameterRefChain(
+function resolveComponentRefChain(
   raw: Record<string, unknown> | undefined,
-  componentParameters: Record<string, unknown>,
-  where: string
-): Record<string, unknown> {
+  bucket: Record<string, unknown>,
+  prefix: string,
+  kind: string,
+  where: string,
+  allowForeign = false
+): Record<string, unknown> | undefined {
   const chain: string[] = [];
   let node = raw;
   while (node && typeof node === 'object' && typeof node['$ref'] === 'string') {
     const ref = node['$ref'] as string;
     if (chain.includes(ref)) {
-      throw new Error(`Cyclic parameter $ref chain in ${where}: ${[...chain, ref].join(' -> ')}`);
+      throw new Error(`Cyclic ${kind} $ref chain in ${where}: ${[...chain, ref].join(' -> ')}`);
     }
     chain.push(ref);
-    const name = decodeComponentRefName(ref, PARAMETER_REF_PREFIX);
-    node = name !== undefined ? (componentParameters[name] as Record<string, unknown> | undefined) : undefined;
+    const name = decodeComponentRefName(ref, prefix);
+    if (name === undefined && allowForeign && ref.startsWith('#/') && !ref.startsWith(prefix)) {
+      return undefined;
+    }
+    node = name !== undefined ? (bucket[name] as Record<string, unknown> | undefined) : undefined;
   }
   if (!node || typeof node !== 'object') {
     throw new Error(
-      `Unresolved parameter $ref '${chain.join(' -> ') || String(raw)}' in ${where}: ` +
-        `expected a resolvable #/components/parameters/<name> entry`
+      `Unresolved ${kind} $ref '${chain.join(' -> ') || String(raw)}' in ${where}: ` +
+        `expected a resolvable ${prefix}<name> entry`
     );
   }
   return node;
+}
+
+function resolveParameterRefChain(
+  raw: Record<string, unknown> | undefined,
+  componentParameters: Record<string, unknown>,
+  where: string
+): Record<string, unknown> {
+  return resolveComponentRefChain(raw, componentParameters, PARAMETER_REF_PREFIX, 'parameter', where)!;
+}
+
+/**
+ * Component name of a schema `$ref`, or undefined when the ref is a local
+ * pointer that names no component schema (an interior or path-local pointer,
+ * which the bundler only leaves in place under an explicit bypass option).
+ * Anything that is not a local `#/` pointer throws.
+ */
+function schemaRefNameOf(ref: string, where: string): string | undefined {
+  if (!ref.startsWith('#/')) {
+    throw new Error(`Unsupported schema $ref '${ref}' in ${where}: expected a local #/ pointer`);
+  }
+  return decodeSchemaRefName(ref);
 }
 
 /**
@@ -875,22 +914,6 @@ function resolveSchemaRef(
   return schema;
 }
 
-/**
- * Resolve a `$ref` that targets a `#/components/<bucket>/<name>` entry
- * (e.g. `requestBodies`, `responses`). Returns the original object when it
- * is not a `$ref`, or `undefined` when the ref cannot be resolved against
- * the supplied component bucket.
- */
-function resolveComponentRef(
-  obj: Record<string, unknown> | undefined,
-  componentBucket: Record<string, unknown>
-): Record<string, unknown> | undefined {
-  if (!obj) return undefined;
-  const ref = obj['$ref'];
-  if (typeof ref !== 'string') return obj;
-  const name = ref.split('/').pop()!;
-  return componentBucket[name] as Record<string, unknown> | undefined;
-}
 
 /**
  * Check whether tenantId is optional across a set of schemas that all apply to
