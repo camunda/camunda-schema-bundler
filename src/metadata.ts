@@ -432,7 +432,19 @@ function extractOperations(
       // parameter with the same (name, in) overrides the inherited one.
       const merged = new Map<string, Record<string, unknown>>();
       for (const raw of [...pathItemParams, ...((op['parameters'] as Record<string, unknown>[] | undefined) ?? [])]) {
-        const p = resolveComponentRef(raw, componentParameters) ?? raw;
+        const ref = raw?.['$ref'];
+        if (typeof ref === 'string' && !ref.startsWith('#/components/parameters/')) {
+          // Only reachable when the bundle ran with allowPathLocalParameterRefs,
+          // which deliberately leaves such refs in place: nothing to inspect.
+          continue;
+        }
+        const p = resolveComponentRef(raw, componentParameters);
+        if (!p) {
+          throw new Error(
+            `Unresolved parameter $ref '${String(raw?.['$ref'])}' in ${method.toUpperCase()} ${pathStr}: ` +
+              `expected a resolvable #/components/parameters/<name> entry`
+          );
+        }
         merged.set(`${String(p['in'])}\0${String(p['name'])}`, p);
       }
       const rawParams = [...merged.values()];
@@ -786,7 +798,6 @@ function conjunctiveUnions(
   return out;
 }
 
-/** Resolve a single $ref to a component schema, or return the schema itself. */
 /** Top-level property names of a body schema, through $ref/allOf/oneOf/anyOf. */
 function collectBodyFields(
   schema: Record<string, unknown> | undefined,
@@ -811,6 +822,7 @@ function collectBodyFields(
   }
 }
 
+/** Resolve a single $ref to a component schema, or return the schema itself. */
 function resolveSchemaRef(
   schema: Record<string, unknown>,
   componentSchemas: Record<string, unknown>

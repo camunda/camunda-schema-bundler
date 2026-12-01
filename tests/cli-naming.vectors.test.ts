@@ -91,6 +91,17 @@ describe('extractMetadata emits cli', () => {
     expect(op.cli?.positional).toEqual(['id']);
   });
 
+  it('throws on an unresolvable parameter $ref at path-item and operation level', () => {
+    const bad = { $ref: '#/components/parameters/Missing' };
+    const atPathItem = { paths: { '/t/{id}': { parameters: [bad], get: { operationId: 'g' } } } };
+    const atOp = { paths: { '/t': { get: { operationId: 'g', parameters: [bad] } } } };
+    for (const s of [atPathItem, atOp]) {
+      expect(() => extractMetadata(s, {}, 'h')).toThrow(
+        /Unresolved parameter \$ref '#\/components\/parameters\/Missing' in GET \/t/
+      );
+    }
+  });
+
   it('lets x-cli.positional bind query and body inputs, and rejects unknown names', () => {
     const s = (positional: string[]) => ({
       paths: {
