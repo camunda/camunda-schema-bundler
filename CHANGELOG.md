@@ -1,3 +1,10 @@
+# [2.6.0](https://github.com/camunda/camunda-schema-bundler/compare/v2.5.1...v2.6.0) (2026-12-01)
+
+
+### Features
+
+* emit cli command naming per operation in spec-metadata.json ([#67](https://github.com/camunda/camunda-schema-bundler/issues/67)) ([60d277b](https://github.com/camunda/camunda-schema-bundler/commit/60d277b11150208caa4644adcd12a27c1267a906)), closes [#65](https://github.com/camunda/camunda-schema-bundler/issues/65)
+
 ## [2.5.1](https://github.com/camunda/camunda-schema-bundler/compare/v2.5.0...v2.5.1) (2026-11-21)
 
 
