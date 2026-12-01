@@ -466,7 +466,11 @@
                 "name"
               ]
             }
-          }
+          },
+          "bodyFields": [
+            "name",
+            "size"
+          ]
         }
       ],
       "expected": [
@@ -631,6 +635,170 @@
           "aliases": [],
           "audience": "public",
           "positional": []
+        }
+      ]
+    },
+    {
+      "name": "explicit command path may be a prefix of another",
+      "description": "Prefix-sharing explicit paths are allowed (d8ctl 0.13.0 parity); only identical paths conflict.",
+      "operations": [
+        {
+          "operationId": "a",
+          "method": "post",
+          "path": "/a",
+          "pathParams": [],
+          "vendorExtensions": {
+            "x-cli": {
+              "command": [
+                "feature"
+              ]
+            }
+          }
+        },
+        {
+          "operationId": "b",
+          "method": "post",
+          "path": "/b",
+          "pathParams": [],
+          "vendorExtensions": {
+            "x-cli": {
+              "command": [
+                "feature",
+                "task"
+              ]
+            }
+          }
+        }
+      ],
+      "expected": [
+        {
+          "resource": "",
+          "verb": "feature",
+          "command": [
+            "feature"
+          ],
+          "aliases": [],
+          "audience": "public",
+          "positional": []
+        },
+        {
+          "resource": "feature",
+          "verb": "task",
+          "command": [
+            "feature",
+            "task"
+          ],
+          "aliases": [],
+          "audience": "public",
+          "positional": []
+        }
+      ]
+    },
+    {
+      "name": "explicit alias may be a prefix of another command",
+      "operations": [
+        {
+          "operationId": "a",
+          "method": "post",
+          "path": "/a",
+          "pathParams": [],
+          "vendorExtensions": {
+            "x-cli": {
+              "command": [
+                "thing",
+                "run"
+              ],
+              "aliases": [
+                [
+                  "feature"
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "operationId": "b",
+          "method": "post",
+          "path": "/b",
+          "pathParams": [],
+          "vendorExtensions": {
+            "x-cli": {
+              "command": [
+                "feature",
+                "task"
+              ]
+            }
+          }
+        }
+      ],
+      "description": "Prefix-sharing explicit paths are allowed (d8ctl 0.13.0 parity); only identical paths conflict.",
+      "expected": [
+        {
+          "resource": "thing",
+          "verb": "run",
+          "command": [
+            "thing",
+            "run"
+          ],
+          "aliases": [
+            [
+              "feature"
+            ]
+          ],
+          "audience": "public",
+          "positional": []
+        },
+        {
+          "resource": "feature",
+          "verb": "task",
+          "command": [
+            "feature",
+            "task"
+          ],
+          "aliases": [],
+          "audience": "public",
+          "positional": []
+        }
+      ]
+    },
+    {
+      "name": "positional binds query and body inputs",
+      "operations": [
+        {
+          "operationId": "searchThings",
+          "method": "post",
+          "path": "/things/search",
+          "pathParams": [],
+          "queryParams": [
+            "page"
+          ],
+          "bodyFields": [
+            "filter"
+          ],
+          "vendorExtensions": {
+            "x-cli": {
+              "positional": [
+                "filter",
+                "page"
+              ]
+            }
+          }
+        }
+      ],
+      "expected": [
+        {
+          "resource": "things",
+          "verb": "search",
+          "command": [
+            "things",
+            "search"
+          ],
+          "aliases": [],
+          "audience": "public",
+          "positional": [
+            "filter",
+            "page"
+          ]
         }
       ]
     }
@@ -840,8 +1008,7 @@
       "error": "omits path parameter 'b'"
     },
     {
-      "name": "explicit command path is a prefix of another",
-      "description": "feature would be both a leaf command and a group: fail.",
+      "name": "positional names an unknown input",
       "operations": [
         {
           "operationId": "a",
@@ -850,67 +1017,43 @@
           "pathParams": [],
           "vendorExtensions": {
             "x-cli": {
-              "command": [
-                "feature"
-              ]
-            }
-          }
-        },
-        {
-          "operationId": "b",
-          "method": "post",
-          "path": "/b",
-          "pathParams": [],
-          "vendorExtensions": {
-            "x-cli": {
-              "command": [
-                "feature",
-                "task"
+              "positional": [
+                "typo"
               ]
             }
           }
         }
       ],
-      "error": "one is a prefix of the other"
+      "error": "x-cli.positional name 'typo' of a is not a path parameter"
     },
     {
-      "name": "explicit alias is a prefix of another command",
+      "name": "positional names a query parameter of another operation",
       "operations": [
         {
           "operationId": "a",
-          "method": "post",
+          "method": "get",
           "path": "/a",
           "pathParams": [],
-          "vendorExtensions": {
-            "x-cli": {
-              "command": [
-                "thing",
-                "run"
-              ],
-              "aliases": [
-                [
-                  "feature"
-                ]
-              ]
-            }
-          }
+          "queryParams": [
+            "page"
+          ],
+          "bodyFields": []
         },
         {
           "operationId": "b",
-          "method": "post",
+          "method": "get",
           "path": "/b",
           "pathParams": [],
           "vendorExtensions": {
             "x-cli": {
-              "command": [
-                "feature",
-                "task"
+              "positional": [
+                "page"
               ]
             }
           }
         }
       ],
-      "error": "one is a prefix of the other"
+      "error": "x-cli.positional name 'page' of b is not a path parameter"
     }
   ]
 }

@@ -341,7 +341,7 @@ against its catalog):
 4. `audience` is `"operator"` when `x-cli.audience: operator`, or when the
    operation has no `x-cli` and is excluded from MCP (`x-mcp: false` or
    `x-mcp.exclude: true`); otherwise `"public"`.
-5. `positional` is `x-cli.positional` (which must bind every path parameter),
+5. `positional` is `x-cli.positional` (which must bind every path parameter and may name only path or query parameters or top-level request body fields; Path Item parameters are inherited),
    else the path parameters in the order their placeholders appear in the path.
 
 A malformed `x-cli` (unknown key, a string `command`, non-kebab words, an

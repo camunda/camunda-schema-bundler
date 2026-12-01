@@ -70,6 +70,46 @@ describe('extractMetadata emits cli', () => {
     });
   });
 
+  it('ignores x-* entries of the Paths Object, even method-shaped ones', () => {
+    const withExt = { paths: { ...spec.paths, 'x-notes': { get: { operationId: 'getClock', 'x-cli': { positional: ['bad'] } } } } };
+    const meta = extractMetadata(withExt, {}, 'h');
+    expect(meta.operations.map((o) => o.operationId).sort()).toEqual(['getSecret', 'pinClock', 'probeClock']);
+  });
+
+  it('inherits Path Item parameters into positional (operation level overrides)', () => {
+    const s = {
+      paths: {
+        '/things/{id}': {
+          parameters: [{ name: 'id', in: 'path', required: true }, { name: 'q', in: 'query' }],
+          get: { operationId: 'getThing', parameters: [{ name: 'q', in: 'query', required: true }] },
+        },
+      },
+    };
+    const op = extractMetadata(s, {}, 'h').operations[0];
+    expect(op.pathParams).toEqual(['id']);
+    expect(op.queryParams).toEqual([{ name: 'q', required: true }]);
+    expect(op.cli?.positional).toEqual(['id']);
+  });
+
+  it('lets x-cli.positional bind query and body inputs, and rejects unknown names', () => {
+    const s = (positional: string[]) => ({
+      paths: {
+        '/things': {
+          post: {
+            operationId: 'createThing',
+            parameters: [{ name: 'dryRun', in: 'query' }],
+            requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Thing' } } } },
+            'x-cli': { positional },
+          },
+        },
+      },
+      components: { schemas: { Thing: { allOf: [{ properties: { name: {} } }] } } },
+    });
+    expect(extractMetadata(s(['name', 'dryRun']), {}, 'h').operations[0].cli?.positional).toEqual(['name', 'dryRun']);
+    expect(() => extractMetadata(s(['typo']), {}, 'h')).toThrow(CliNamingError);
+    expect(() => extractMetadata(s(['typo']), {}, 'h')).toThrow(/'typo' of createThing is not a path parameter/);
+  });
+
   it('fails the bundle on an unresolvable collision', () => {
     const bad = {
       paths: {

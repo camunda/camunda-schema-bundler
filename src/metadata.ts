@@ -38,11 +38,13 @@ export function extractMetadata(
   const semanticKeys = extractSemanticKeys(schemas);
   const unions = extractUnions(schemas);
   const arrays = extractArraySchemas(schemas);
-  const { eventuallyConsistentOps, operations } = extractOperations(
+  const { eventuallyConsistentOps, operations, bodyFields } = extractOperations(
     spec,
     sourceFileByOp
   );
-  const cliByOp = computeCliNaming(operations);
+  const cliByOp = computeCliNaming(
+    operations.map((op, i) => ({ ...op, queryParams: op.queryParams.map((q) => q.name), bodyFields: bodyFields[i] }))
+  );
   operations.forEach((op, i) => {
     op.cli = cliByOp[i];
   });
@@ -374,12 +376,15 @@ function extractOperations(
 ): {
   eventuallyConsistentOps: EventuallyConsistentOp[];
   operations: OperationSummary[];
+  /** Per operation (same index): top-level request body property names. */
+  bodyFields: string[][];
 } {
   const eventuallyConsistentOps: EventuallyConsistentOp[] = [];
   const operations: OperationSummary[] = [];
+  const bodyFields: string[][] = [];
 
   const paths = spec['paths'] as Record<string, unknown> | undefined;
-  if (!paths) return { eventuallyConsistentOps, operations };
+  if (!paths) return { eventuallyConsistentOps, operations, bodyFields };
 
   const componentSchemas = (
     (spec['components'] as Record<string, unknown> | undefined)?.['schemas'] as
@@ -397,9 +402,18 @@ function extractOperations(
     ] as Record<string, unknown> | undefined
   ) ?? {};
 
+  const componentParameters = (
+    (spec['components'] as Record<string, unknown> | undefined)?.[
+      'parameters'
+    ] as Record<string, unknown> | undefined
+  ) ?? {};
+
   for (const [pathStr, pathItem] of Object.entries(paths)) {
+    // `x-*` keys of the Paths Object are opaque extension data, not paths.
+    if (pathStr.startsWith('x-')) continue;
     if (!pathItem || typeof pathItem !== 'object') continue;
     const pathObj = pathItem as Record<string, unknown>;
+    const pathItemParams = (pathObj['parameters'] as Record<string, unknown>[] | undefined) ?? [];
 
     for (const method of HTTP_METHODS) {
       const op = pathObj[method] as Record<string, unknown> | undefined;
@@ -414,7 +428,14 @@ function extractOperations(
       const eventuallyConsistent = ecValue === true;
 
       // Parameters
-      const rawParams = (op['parameters'] as Record<string, unknown>[] | undefined) ?? [];
+      // Path Item parameters apply to every operation; an operation-level
+      // parameter with the same (name, in) overrides the inherited one.
+      const merged = new Map<string, Record<string, unknown>>();
+      for (const raw of [...pathItemParams, ...((op['parameters'] as Record<string, unknown>[] | undefined) ?? [])]) {
+        const p = resolveComponentRef(raw, componentParameters) ?? raw;
+        merged.set(`${String(p['in'])}\0${String(p['name'])}`, p);
+      }
+      const rawParams = [...merged.values()];
       const pathParams: string[] = [];
       const queryParams: OperationQueryParam[] = [];
       for (const p of rawParams) {
@@ -433,6 +454,7 @@ function extractOperations(
       let optionalTenantIdsInBody = false;
       const requestBodyContentTypes: string[] = [];
       let requestBodySchemaRef: string | undefined;
+      const opBodyFields = new Set<string>();
 
       if (hasRequestBody) {
         // Resolve `requestBody` itself if it points at
@@ -467,6 +489,7 @@ function extractOperations(
 
             // Resolve top-level $ref to get the actual schema (e.g. { $ref: '...Instruction' } → the Instruction schema)
             const schema = resolveSchemaRef(rawSchema, componentSchemas) ?? rawSchema;
+            collectBodyFields(schema, componentSchemas, opBodyFields, new Set());
 
             const variants = (schema['oneOf'] || schema['anyOf']) as
               | Record<string, unknown>[]
@@ -557,6 +580,7 @@ function extractOperations(
 
       const sourceFile = sourceFileByOp?.get(`${method} ${pathStr}`) ?? '';
 
+      bodyFields.push([...opBodyFields].sort());
       operations.push({
         operationId,
         path: pathStr,
@@ -593,7 +617,7 @@ function extractOperations(
     }
   }
 
-  return { eventuallyConsistentOps, operations };
+  return { eventuallyConsistentOps, operations, bodyFields };
 }
 
 /**
@@ -763,6 +787,30 @@ function conjunctiveUnions(
 }
 
 /** Resolve a single $ref to a component schema, or return the schema itself. */
+/** Top-level property names of a body schema, through $ref/allOf/oneOf/anyOf. */
+function collectBodyFields(
+  schema: Record<string, unknown> | undefined,
+  componentSchemas: Record<string, unknown>,
+  out: Set<string>,
+  visiting: Set<Record<string, unknown>>
+): void {
+  if (!schema || typeof schema !== 'object' || visiting.has(schema)) return;
+  visiting.add(schema);
+  const resolved = resolveSchemaRef(schema, componentSchemas);
+  if (resolved && resolved !== schema) {
+    collectBodyFields(resolved, componentSchemas, out, visiting);
+    return;
+  }
+  const props = schema['properties'];
+  if (props && typeof props === 'object') for (const k of Object.keys(props)) out.add(k);
+  for (const key of ['allOf', 'oneOf', 'anyOf']) {
+    const list = schema[key];
+    if (Array.isArray(list)) {
+      for (const s of list) collectBodyFields(s as Record<string, unknown>, componentSchemas, out, visiting);
+    }
+  }
+}
+
 function resolveSchemaRef(
   schema: Record<string, unknown>,
   componentSchemas: Record<string, unknown>

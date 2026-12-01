@@ -47,6 +47,10 @@ export interface CliNamingInput {
   method: string;
   path: string;
   pathParams: string[];
+  /** Query parameter names; `x-cli.positional` may bind to them. Absent = none. */
+  queryParams?: string[];
+  /** Top-level request body property names; `x-cli.positional` may bind to them. Absent = none. */
+  bodyFields?: string[];
   vendorExtensions?: Record<string, unknown>;
 }
 
@@ -277,18 +281,13 @@ export function computeCliNaming(ops: readonly CliNamingInput[]): (OperationCli 
   const explicit = pending.filter((p) => p.explicit).sort(order);
   for (const p of explicit) {
     for (const path of [p.ext.command, ...p.ext.aliases]) {
-      // Case-insensitive: equal paths are duplicates; a proper prefix would make
-      // one path both a leaf command and a group.
-      const pl = path.map((w) => w.toLowerCase());
+      // Case-insensitive: equal paths are duplicates. A path that is a proper
+      // prefix of another is allowed (d8ctl 0.13.0 checkPathConflicts parity).
+      const pl = path.map((w) => w.toLowerCase()).join('\0');
       for (const e of explicitPaths) {
-        const el = e.path.map((w) => w.toLowerCase());
-        const n = Math.min(el.length, pl.length);
-        if (el.slice(0, n).join('\0') !== pl.slice(0, n).join('\0')) continue;
+        if (e.path.map((w) => w.toLowerCase()).join('\0') !== pl) continue;
         throw new CliNamingError(
-          el.length === pl.length
-            ? `${pointer(p.op)}: duplicate x-cli command path '${path.join(' ')}' for ${p.op.operationId} (also ${e.opId})`
-            : `${pointer(p.op)}: x-cli command path '${path.join(' ')}' for ${p.op.operationId} conflicts with ` +
-                `'${e.path.join(' ')}' (${e.opId}): one is a prefix of the other`
+          `${pointer(p.op)}: duplicate x-cli command path '${path.join(' ')}' for ${p.op.operationId} (also ${e.opId})`
         );
       }
       explicitPaths.push({ path, opId: p.op.operationId });
@@ -355,14 +354,21 @@ export function computeCliNaming(ops: readonly CliNamingInput[]): (OperationCli 
   return result;
 }
 
-/** `x-cli.positional` names each argument at most once and binds every path parameter. */
+/** `x-cli.positional` names each argument at most once, only names real inputs, and binds every path parameter. */
 function validatePositional(op: CliNamingInput, positional: string[]): string[] {
   const seen = new Set<string>();
+  const known = new Set([...op.pathParams, ...(op.queryParams ?? []), ...(op.bodyFields ?? [])]);
   positional.forEach((p, i) => {
     if (seen.has(p)) {
       throw new CliNamingError(`${pointer(op)}/x-cli/positional/${i}: duplicate x-cli.positional name '${p}'`);
     }
     seen.add(p);
+    if (!known.has(p)) {
+      throw new CliNamingError(
+        `${pointer(op)}/x-cli/positional/${i}: x-cli.positional name '${p}' of ${op.operationId} is not a ` +
+          `path parameter, query parameter or request body field (known: ${[...known].sort(cmp).join(', ') || 'none'})`
+      );
+    }
   });
   for (const pp of op.pathParams) {
     if (!seen.has(pp)) {
