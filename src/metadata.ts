@@ -22,6 +22,7 @@ import type {
   DeprecatedEnumMemberEntry,
   SemanticProviderEntry,
 } from './types.js';
+import { computeCliNaming } from './cli-naming.js';
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'] as const;
 
@@ -37,15 +38,21 @@ export function extractMetadata(
   const semanticKeys = extractSemanticKeys(schemas);
   const unions = extractUnions(schemas);
   const arrays = extractArraySchemas(schemas);
-  const { eventuallyConsistentOps, operations } = extractOperations(
+  const { eventuallyConsistentOps, operations, bodyFields } = extractOperations(
     spec,
     sourceFileByOp
   );
+  const cliByOp = computeCliNaming(
+    operations.map((op, i) => ({ ...op, queryParams: op.queryParams.map((q) => q.name), bodyFields: bodyFields[i] }))
+  );
+  operations.forEach((op, i) => {
+    op.cli = cliByOp[i];
+  });
   const deprecatedEnumMembers = extractDeprecatedEnumMembers(schemas);
   const semanticProviders = extractSemanticProviders(schemas);
 
   return {
-    schemaVersion: '2.0.0',
+    schemaVersion: '2.1.0',
     specHash,
     semanticKeys: semanticKeys.sort((a, b) => a.name.localeCompare(b.name)),
     unions: unions.sort((a, b) => a.name.localeCompare(b.name)),
@@ -369,12 +376,15 @@ function extractOperations(
 ): {
   eventuallyConsistentOps: EventuallyConsistentOp[];
   operations: OperationSummary[];
+  /** Per operation (same index): top-level request body property names. */
+  bodyFields: string[][];
 } {
   const eventuallyConsistentOps: EventuallyConsistentOp[] = [];
   const operations: OperationSummary[] = [];
+  const bodyFields: string[][] = [];
 
   const paths = spec['paths'] as Record<string, unknown> | undefined;
-  if (!paths) return { eventuallyConsistentOps, operations };
+  if (!paths) return { eventuallyConsistentOps, operations, bodyFields };
 
   const componentSchemas = (
     (spec['components'] as Record<string, unknown> | undefined)?.['schemas'] as
@@ -392,9 +402,18 @@ function extractOperations(
     ] as Record<string, unknown> | undefined
   ) ?? {};
 
+  const componentParameters = (
+    (spec['components'] as Record<string, unknown> | undefined)?.[
+      'parameters'
+    ] as Record<string, unknown> | undefined
+  ) ?? {};
+
   for (const [pathStr, pathItem] of Object.entries(paths)) {
+    // `x-*` keys of the Paths Object are opaque extension data, not paths.
+    if (pathStr.startsWith('x-')) continue;
     if (!pathItem || typeof pathItem !== 'object') continue;
     const pathObj = pathItem as Record<string, unknown>;
+    const pathItemParams = (pathObj['parameters'] as Record<string, unknown>[] | undefined) ?? [];
 
     for (const method of HTTP_METHODS) {
       const op = pathObj[method] as Record<string, unknown> | undefined;
@@ -409,7 +428,20 @@ function extractOperations(
       const eventuallyConsistent = ecValue === true;
 
       // Parameters
-      const rawParams = (op['parameters'] as Record<string, unknown>[] | undefined) ?? [];
+      // Path Item parameters apply to every operation; an operation-level
+      // parameter with the same (name, in) overrides the inherited one.
+      const merged = new Map<string, Record<string, unknown>>();
+      for (const raw of [...pathItemParams, ...((op['parameters'] as Record<string, unknown>[] | undefined) ?? [])]) {
+        const ref = raw?.['$ref'];
+        if (typeof ref === 'string' && !ref.startsWith('#/components/parameters/')) {
+          // Only reachable when the bundle ran with allowPathLocalParameterRefs,
+          // which deliberately leaves such refs in place: nothing to inspect.
+          continue;
+        }
+        const p = resolveParameterRefChain(raw, componentParameters, `${method.toUpperCase()} ${pathStr}`);
+        merged.set(`${String(p['in'])}\0${String(p['name'])}`, p);
+      }
+      const rawParams = [...merged.values()];
       const pathParams: string[] = [];
       const queryParams: OperationQueryParam[] = [];
       for (const p of rawParams) {
@@ -428,14 +460,19 @@ function extractOperations(
       let optionalTenantIdsInBody = false;
       const requestBodyContentTypes: string[] = [];
       let requestBodySchemaRef: string | undefined;
+      const opBodyFields = new Set<string>();
 
       if (hasRequestBody) {
         // Resolve `requestBody` itself if it points at
         // `#/components/requestBodies/...` so that the rest of this block
         // sees the actual content map.
-        const rb = resolveComponentRef(
+        const rb = resolveComponentRefChain(
           op['requestBody'] as Record<string, unknown>,
-          componentRequestBodies
+          componentRequestBodies,
+          REQUEST_BODY_REF_PREFIX,
+          'requestBody',
+          `${method.toUpperCase()} ${pathStr}`,
+          true
         );
         const content = rb?.['content'] as Record<string, unknown> | undefined;
         if (content) {
@@ -449,7 +486,7 @@ function extractOperations(
             const rawSchema = media?.['schema'] as Record<string, unknown> | undefined;
             const ref = rawSchema?.['$ref'];
             if (typeof ref === 'string') {
-              requestBodySchemaRef = ref.split('/').pop();
+              requestBodySchemaRef = schemaRefNameOf(ref, `${method.toUpperCase()} ${pathStr} requestBody`);
               break;
             }
           }
@@ -461,7 +498,10 @@ function extractOperations(
             if (!rawSchema) continue;
 
             // Resolve top-level $ref to get the actual schema (e.g. { $ref: '...Instruction' } → the Instruction schema)
-            const schema = resolveSchemaRef(rawSchema, componentSchemas) ?? rawSchema;
+            const schema = resolveSchemaRef(rawSchema, componentSchemas, `${method.toUpperCase()} ${pathStr} requestBody`);
+            // Pass the raw schema: an OpenAPI 3.1 `$ref` may carry sibling
+            // keywords (e.g. `properties`) that also contribute fields.
+            collectBodyFields(rawSchema, componentSchemas, opBodyFields, new Set());
 
             const variants = (schema['oneOf'] || schema['anyOf']) as
               | Record<string, unknown>[]
@@ -470,8 +510,8 @@ function extractOperations(
               requestBodyUnion = true;
               for (const v of variants) {
                 if (v['$ref'] && typeof v['$ref'] === 'string') {
-                  const refName = (v['$ref'] as string).split('/').pop()!;
-                  requestBodyUnionRefs.push(refName);
+                  const refName = schemaRefNameOf(v['$ref'] as string, `${method.toUpperCase()} ${pathStr} requestBody union`);
+                  if (refName !== undefined) requestBodyUnionRefs.push(refName);
                 }
               }
             }
@@ -515,9 +555,13 @@ function extractOperations(
           // Resolve `responses[<status>]` if it points at
           // `#/components/responses/...` so a factored-out response still
           // exposes its content schema $ref.
-          const resp = resolveComponentRef(
+          const resp = resolveComponentRefChain(
             responses[statuses[0].key] as Record<string, unknown> | undefined,
-            componentResponses
+            componentResponses,
+            RESPONSE_REF_PREFIX,
+            'response',
+            `${method.toUpperCase()} ${pathStr} response ${statuses[0].key}`,
+            true
           );
           const respContent = resp?.['content'] as
             | Record<string, unknown>
@@ -531,7 +575,7 @@ function extractOperations(
               | undefined;
             const ref = schema?.['$ref'];
             if (typeof ref === 'string') {
-              successResponseSchemaRef = ref.split('/').pop();
+              successResponseSchemaRef = schemaRefNameOf(ref, `${method.toUpperCase()} ${pathStr} response ${statuses[0].key}`);
             }
           }
         }
@@ -552,6 +596,7 @@ function extractOperations(
 
       const sourceFile = sourceFileByOp?.get(`${method} ${pathStr}`) ?? '';
 
+      bodyFields.push([...opBodyFields].sort());
       operations.push({
         operationId,
         path: pathStr,
@@ -588,7 +633,7 @@ function extractOperations(
     }
   }
 
-  return { eventuallyConsistentOps, operations };
+  return { eventuallyConsistentOps, operations, bodyFields };
 }
 
 /**
@@ -686,10 +731,83 @@ const SCHEMA_REF_PREFIX = '#/components/schemas/';
  * Returns undefined for anything else (other buckets, interior pointers).
  */
 function decodeSchemaRefName(ref: string): string | undefined {
-  if (!ref.startsWith(SCHEMA_REF_PREFIX)) return undefined;
-  const decoded = decodeURIComponent(ref.slice(SCHEMA_REF_PREFIX.length));
+  return decodeComponentRefName(ref, SCHEMA_REF_PREFIX);
+}
+
+/** Decode `<prefix><name>` per RFC 6901 §6 (see decodeSchemaRefName). */
+function decodeComponentRefName(ref: string, prefix: string): string | undefined {
+  if (!ref.startsWith(prefix)) return undefined;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(ref.slice(prefix.length));
+  } catch {
+    throw new Error(`Malformed percent-encoding in $ref '${ref}'`);
+  }
   if (decoded.includes('/')) return undefined;
   return decoded.replace(/~1/g, '/').replace(/~0/g, '~');
+}
+
+const PARAMETER_REF_PREFIX = '#/components/parameters/';
+const REQUEST_BODY_REF_PREFIX = '#/components/requestBodies/';
+const RESPONSE_REF_PREFIX = '#/components/responses/';
+
+/**
+ * Resolve an object that may be a (chain of) `<prefix><name>` `$ref`s into
+ * `bucket` to its terminal object. Names are decoded per RFC 6901. A dangling
+ * bucket entry, a cyclic chain or a non-local ref throws. A local pointer
+ * outside the bucket (path-local or interior, only left in place under an
+ * explicit bundler bypass option) returns undefined when `allowForeign` is set.
+ */
+function resolveComponentRefChain(
+  raw: Record<string, unknown> | undefined,
+  bucket: Record<string, unknown>,
+  prefix: string,
+  kind: string,
+  where: string,
+  allowForeign = false
+): Record<string, unknown> | undefined {
+  const chain: string[] = [];
+  let node = raw;
+  while (node && typeof node === 'object' && typeof node['$ref'] === 'string') {
+    const ref = node['$ref'] as string;
+    if (chain.includes(ref)) {
+      throw new Error(`Cyclic ${kind} $ref chain in ${where}: ${[...chain, ref].join(' -> ')}`);
+    }
+    chain.push(ref);
+    const name = decodeComponentRefName(ref, prefix);
+    if (name === undefined && allowForeign && ref.startsWith('#/') && !ref.startsWith(prefix)) {
+      return undefined;
+    }
+    node = name !== undefined ? (bucket[name] as Record<string, unknown> | undefined) : undefined;
+  }
+  if (!node || typeof node !== 'object') {
+    throw new Error(
+      `Unresolved ${kind} $ref '${chain.join(' -> ') || String(raw)}' in ${where}: ` +
+        `expected a resolvable ${prefix}<name> entry`
+    );
+  }
+  return node;
+}
+
+function resolveParameterRefChain(
+  raw: Record<string, unknown> | undefined,
+  componentParameters: Record<string, unknown>,
+  where: string
+): Record<string, unknown> {
+  return resolveComponentRefChain(raw, componentParameters, PARAMETER_REF_PREFIX, 'parameter', where)!;
+}
+
+/**
+ * Component name of a schema `$ref`, or undefined when the ref is a local
+ * pointer that names no component schema (an interior or path-local pointer,
+ * which the bundler only leaves in place under an explicit bypass option).
+ * Anything that is not a local `#/` pointer throws.
+ */
+function schemaRefNameOf(ref: string, where: string): string | undefined {
+  if (!ref.startsWith('#/')) {
+    throw new Error(`Unsupported schema $ref '${ref}' in ${where}: expected a local #/ pointer`);
+  }
+  return decodeSchemaRefName(ref);
 }
 
 /**
@@ -757,34 +875,45 @@ function conjunctiveUnions(
   return out;
 }
 
-/** Resolve a single $ref to a component schema, or return the schema itself. */
-function resolveSchemaRef(
-  schema: Record<string, unknown>,
-  componentSchemas: Record<string, unknown>
-): Record<string, unknown> | undefined {
-  if (schema['$ref'] && typeof schema['$ref'] === 'string') {
-    const name = (schema['$ref'] as string).split('/').pop()!;
-    return componentSchemas[name] as Record<string, unknown> | undefined;
+/** Top-level property names of a body schema, through $ref/allOf/oneOf/anyOf. */
+function collectBodyFields(
+  schema: Record<string, unknown> | undefined,
+  componentSchemas: Record<string, unknown>,
+  out: Set<string>,
+  visiting: Set<Record<string, unknown>>
+): void {
+  if (!schema || typeof schema !== 'object' || visiting.has(schema)) return;
+  visiting.add(schema);
+  const ref = schema['$ref'];
+  if (typeof ref === 'string') {
+    // Follow the reference AND keep collecting this node's siblings below.
+    collectBodyFields(followSchemaRef(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting);
   }
-  return schema;
+  const props = schema['properties'];
+  if (props && typeof props === 'object') for (const k of Object.keys(props)) out.add(k);
+  for (const key of ['allOf', 'oneOf', 'anyOf']) {
+    const list = schema[key];
+    if (Array.isArray(list)) {
+      for (const s of list) collectBodyFields(s as Record<string, unknown>, componentSchemas, out, visiting);
+    }
+  }
 }
 
 /**
- * Resolve a `$ref` that targets a `#/components/<bucket>/<name>` entry
- * (e.g. `requestBodies`, `responses`). Returns the original object when it
- * is not a `$ref`, or `undefined` when the ref cannot be resolved against
- * the supplied component bucket.
+ * Resolve a schema's top-level `$ref` (one hop, RFC 6901-decoded) to its
+ * component schema, or return the schema itself when it has no `$ref`.
+ * Throws on an unresolvable reference.
  */
-function resolveComponentRef(
-  obj: Record<string, unknown> | undefined,
-  componentBucket: Record<string, unknown>
-): Record<string, unknown> | undefined {
-  if (!obj) return undefined;
-  const ref = obj['$ref'];
-  if (typeof ref !== 'string') return obj;
-  const name = ref.split('/').pop()!;
-  return componentBucket[name] as Record<string, unknown> | undefined;
+function resolveSchemaRef(
+  schema: Record<string, unknown>,
+  componentSchemas: Record<string, unknown>,
+  where: string
+): Record<string, unknown> {
+  const ref = schema['$ref'];
+  if (typeof ref === 'string') return followSchemaRef(ref, [], componentSchemas, where);
+  return schema;
 }
+
 
 /**
  * Check whether tenantId is optional across a set of schemas that all apply to

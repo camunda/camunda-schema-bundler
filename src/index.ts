@@ -26,6 +26,16 @@ export type {
   DeprecatedEnumMemberEntry,
   SemanticProviderEntry,
 } from './types.js';
+export {
+  computeCliNaming,
+  splitOperationId,
+  kebab,
+  placeholderOrder,
+  CliNamingError,
+  CLI_METHODS,
+  CLI_VERBS,
+} from './cli-naming.js';
+export type { OperationCli, CliNamingInput } from './cli-naming.js';
 export type { FetchOptions, FetchResult } from './fetch.js';
 export {
   hashDirectoryTree,

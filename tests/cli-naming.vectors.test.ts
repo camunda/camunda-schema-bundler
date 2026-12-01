@@ -1,0 +1,248 @@
+/**
+ * Runs the published shared test vectors (fixtures/cli-naming.json) that
+ * d8ctl uses to keep its runtime-extension naming identical, and guards the
+ * order-independence of the collision rule for every case.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { computeCliNaming, CliNamingError, type CliNamingInput } from '../src/cli-naming.js';
+import { extractMetadata } from '../src/metadata.js';
+
+const vectors = JSON.parse(
+  readFileSync(join(import.meta.dirname, '..', 'fixtures', 'cli-naming.json'), 'utf8')
+) as {
+  cases: { name: string; operations: CliNamingInput[]; expected: unknown[] }[];
+  errors: { name: string; operations: CliNamingInput[]; error: string }[];
+};
+
+/** Index orders to feed the operations in: as listed, reversed, rotated. */
+const permutations = (n: number): number[][] => {
+  const id = [...Array(n).keys()];
+  return [id, [...id].reverse(), [...id.slice(1), 0]];
+};
+
+describe('cli naming shared vectors', () => {
+  it('covers every required category', () => {
+    const names = vectors.cases.map((c) => c.name).join('|');
+    for (const k of ['plain', 'verb-only', 'x-cli command', 'aliases', 'operator', 'exclude', 'collision']) {
+      expect(names).toContain(k);
+    }
+  });
+
+  for (const c of vectors.cases) {
+    it(`${c.name}: matches, in any input order`, () => {
+      for (const perm of permutations(c.operations.length)) {
+        const out = computeCliNaming(perm.map((i) => c.operations[i]));
+        const back: unknown[] = [];
+        perm.forEach((orig, j) => (back[orig] = out[j]));
+        expect(back).toEqual(c.expected);
+      }
+    });
+  }
+
+  for (const e of vectors.errors) {
+    it(`${e.name}: throws, in any input order`, () => {
+      for (const ops of permutations(e.operations.length).map((p) => p.map((i) => e.operations[i]))) {
+        expect(() => computeCliNaming(ops)).toThrow(CliNamingError);
+        expect(() => computeCliNaming(ops)).toThrow(e.error);
+      }
+    });
+  }
+});
+
+describe('extractMetadata emits cli', () => {
+  const spec = {
+    paths: {
+      '/clock': { put: { operationId: 'pinClock' }, head: { operationId: 'probeClock' } },
+      '/secret': { get: { operationId: 'getSecret', 'x-cli': { exclude: true } } },
+    },
+  };
+
+  it('sets cli on every operation (null when no command)', () => {
+    const meta = extractMetadata(spec, {}, 'h');
+    expect(meta.schemaVersion).toBe('2.1.0');
+    const byId = Object.fromEntries(meta.operations.map((o) => [o.operationId, o.cli]));
+    expect(byId).toEqual({
+      pinClock: { resource: 'clock', verb: 'pin', command: ['clock', 'pin'], aliases: [], audience: 'public', positional: [] },
+      probeClock: null,
+      getSecret: null,
+    });
+  });
+
+  it('ignores x-* entries of the Paths Object, even method-shaped ones', () => {
+    const withExt = { paths: { ...spec.paths, 'x-notes': { get: { operationId: 'getClock', 'x-cli': { positional: ['bad'] } } } } };
+    const meta = extractMetadata(withExt, {}, 'h');
+    expect(meta.operations.map((o) => o.operationId).sort()).toEqual(['getSecret', 'pinClock', 'probeClock']);
+  });
+
+  it('inherits Path Item parameters into positional (operation level overrides)', () => {
+    const s = {
+      paths: {
+        '/things/{id}': {
+          parameters: [{ name: 'id', in: 'path', required: true }, { name: 'q', in: 'query' }],
+          get: { operationId: 'getThing', parameters: [{ name: 'q', in: 'query', required: true }] },
+        },
+      },
+    };
+    const op = extractMetadata(s, {}, 'h').operations[0];
+    expect(op.pathParams).toEqual(['id']);
+    expect(op.queryParams).toEqual([{ name: 'q', required: true }]);
+    expect(op.cli?.positional).toEqual(['id']);
+  });
+
+  it('throws on an unresolvable parameter $ref at path-item and operation level', () => {
+    const bad = { $ref: '#/components/parameters/Missing' };
+    const atPathItem = { paths: { '/t/{id}': { parameters: [bad], get: { operationId: 'g' } } } };
+    const atOp = { paths: { '/t': { get: { operationId: 'g', parameters: [bad] } } } };
+    for (const s of [atPathItem, atOp]) {
+      expect(() => extractMetadata(s, {}, 'h')).toThrow(
+        /Unresolved parameter \$ref '#\/components\/parameters\/Missing' in GET \/t/
+      );
+    }
+  });
+
+  it('lets x-cli.positional bind query and body inputs, and rejects unknown names', () => {
+    const s = (positional: string[]) => ({
+      paths: {
+        '/things': {
+          post: {
+            operationId: 'createThing',
+            parameters: [{ name: 'dryRun', in: 'query' }],
+            requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Thing' } } } },
+            'x-cli': { positional },
+          },
+        },
+      },
+      components: { schemas: { Thing: { allOf: [{ properties: { name: {} } }] } } },
+    });
+    expect(extractMetadata(s(['name', 'dryRun']), {}, 'h').operations[0].cli?.positional).toEqual(['name', 'dryRun']);
+    expect(() => extractMetadata(s(['typo']), {}, 'h')).toThrow(CliNamingError);
+    expect(() => extractMetadata(s(['typo']), {}, 'h')).toThrow(/'typo' of createThing is not a path parameter/);
+  });
+
+  it('resolves encoded and aliased parameter $refs to the terminal Parameter Object, throwing on cycles', () => {
+    const spec = (params: Record<string, unknown>) => ({
+      paths: {
+        '/t/{id}': {
+          get: { operationId: 'getT', parameters: [{ $ref: '#/components/parameters/Id%2EParam' }], 'x-cli': { positional: ['id'] } },
+        },
+      },
+      components: { parameters: params },
+    });
+    const terminal = { name: 'id', in: 'path', required: true };
+    expect(extractMetadata(spec({ 'Id.Param': terminal }), {}, 'h').operations[0].cli?.positional).toEqual(['id']);
+    const aliased = spec({ 'Id.Param': { $ref: '#/components/parameters/A~1B' }, 'A/B': terminal });
+    expect(extractMetadata(aliased, {}, 'h').operations[0].pathParams).toEqual(['id']);
+    const cyclic = spec({ 'Id.Param': { $ref: '#/components/parameters/X' }, X: { $ref: '#/components/parameters/Id%2EParam' } });
+    expect(() => extractMetadata(cyclic, {}, 'h')).toThrow(/Cyclic parameter \$ref chain in GET \/t\/\{id\}/);
+    const dangling = spec({ 'Id.Param': { $ref: '#/components/parameters/Nope' } });
+    expect(() => extractMetadata(dangling, {}, 'h')).toThrow(/Unresolved parameter \$ref/);
+  });
+
+  it('resolves encoded and aliased requestBody/response $refs, throwing on dangling or cyclic chains', () => {
+    const spec = (requestBodies: Record<string, unknown>, responses: Record<string, unknown>) => ({
+      paths: {
+        '/t': {
+          post: {
+            operationId: 'postT',
+            requestBody: { $ref: '#/components/requestBodies/a~1b' },
+            responses: { '200': { $ref: '#/components/responses/R%2E1' } },
+          },
+        },
+      },
+      components: {
+        schemas: { 'Org/Body': { properties: { name: {} } }, 'U.V': { type: 'object' }, Out: { type: 'object' } },
+        requestBodies,
+        responses,
+      },
+    });
+    const body = {
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/Org~1Body' },
+        },
+      },
+    };
+    const resp = { content: { 'application/json': { schema: { $ref: '#/components/schemas/Out' } } } };
+    const op = extractMetadata(
+      spec({ 'a/b': { $ref: '#/components/requestBodies/Real' }, Real: body }, { 'R.1': { $ref: '#/components/responses/R2' }, R2: resp }),
+      {},
+      'h'
+    ).operations[0];
+    expect(op.requestBodyContentTypes).toEqual(['application/json']);
+    expect(op.requestBodySchemaRef).toBe('Org/Body');
+    expect(op.successResponseSchemaRef).toBe('Out');
+    expect(() => extractMetadata(spec({}, { 'R.1': resp }), {}, 'h')).toThrow(
+      /Unresolved requestBody \$ref '#\/components\/requestBodies\/a~1b' in POST \/t/
+    );
+    expect(() => extractMetadata(spec({ 'a/b': body }, {}), {}, 'h')).toThrow(/Unresolved response \$ref/);
+    const cyc = spec({ 'a/b': { $ref: '#/components/requestBodies/X' }, X: { $ref: '#/components/requestBodies/a~1b' } }, { 'R.1': resp });
+    expect(() => extractMetadata(cyc, {}, 'h')).toThrow(/Cyclic requestBody \$ref chain in POST \/t/);
+  });
+
+  it('decodes union variant schema $refs and throws on non-schema variant refs', () => {
+    const s = (variantRef: string) => ({
+      paths: {
+        '/u': {
+          post: {
+            operationId: 'postU',
+            requestBody: {
+              content: {
+                'application/json': {
+                  schema: { oneOf: [{ $ref: variantRef }, { $ref: '#/components/schemas/B' }] },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: { schemas: { 'A/x': { type: 'object' }, B: { type: 'object' } } },
+    });
+    expect(extractMetadata(s('#/components/schemas/A~1x'), {}, 'h').operations[0].requestBodyUnionRefs).toEqual(['A/x', 'B']);
+    expect(() => extractMetadata(s('https://x/s.json'), {}, 'h')).toThrow(/https:\/\/x\/s\.json/);
+  });
+
+  it('collects body fields through encoded schema $refs and keeps $ref siblings', () => {
+    const s = (schema: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+      paths: {
+        '/things': {
+          post: {
+            operationId: 'createThing',
+            requestBody: { content: { 'application/json': { schema } } },
+            'x-cli': { positional: ['name', 'base'] },
+          },
+        },
+      },
+      components: { schemas: { 'Base.Name': { properties: { base: {} } }, 'Org/Base': { properties: { base: {} } }, ...extra } },
+    });
+    const pos = (schema: Record<string, unknown>, extra?: Record<string, unknown>) =>
+      extractMetadata(s(schema, extra), {}, 'h').operations[0].cli?.positional;
+    // OpenAPI 3.1 top-level $ref with sibling properties
+    expect(pos({ $ref: '#/components/schemas/Base%2EName', properties: { name: {} } })).toEqual(['name', 'base']);
+    // JSON Pointer escape
+    expect(pos({ $ref: '#/components/schemas/Org~1Base', properties: { name: {} } })).toEqual(['name', 'base']);
+    // nested $ref with siblings inside a composition
+    expect(pos({ allOf: [{ $ref: '#/components/schemas/Base%2EName', properties: { name: {} } }] })).toEqual(['name', 'base']);
+    expect(
+      pos({ $ref: '#/components/schemas/C' }, { C: { allOf: [{ $ref: '#/components/schemas/Org~1Base' }, { properties: { name: {} } }] } })
+    ).toEqual(['name', 'base']);
+    expect(() => pos({ $ref: '#/components/schemas/Missing' })).toThrow(/does not resolve to a component schema/);
+  });
+
+  it('fails the bundle on an unresolvable collision', () => {
+    const bad = {
+      paths: {
+        '/a': { get: { operationId: 'getFoo' } },
+        '/b': { get: { operationId: 'getFOO' } },
+        '/c': { get: { operationId: 'getGetFoo' } },
+      },
+    };
+    expect(() => extractMetadata(bad, {}, 'h')).toThrow(/duplicate command 'get-foo get'/);
+  });
+
+  it('fails the bundle on a malformed x-cli', () => {
+    const bad = { paths: { '/a': { get: { operationId: 'getA', 'x-cli': { command: 'a get' } } } } };
+    expect(() => extractMetadata(bad, {}, 'h')).toThrow(/#\/paths\/~1a\/get\/x-cli\/command/);
+  });
+});

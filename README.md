@@ -295,6 +295,67 @@ The `sourceFile`, `requestBodyContentTypes`, `requestBodySchemaRef`,
 were added in `spec-metadata.json` schemaVersion `2.0.0`. Together they
 remove the need to read `endpoint-map.json` and join on `"METHOD /path"`.
 
+### CLI command naming (`cli`)
+
+Since schemaVersion `2.1.0` every operation carries a `cli` key: the command
+name that command-line tools built from the API (d8ctl, c8ctl's
+`cluster-api`) expose for it. Computing it here gives every consumer the same
+names, pinned to the same spec hash.
+
+```json
+{
+  "operationId": "assignUserToGroup",
+  "cli": {
+    "resource": "user-to-group",
+    "verb": "assign",
+    "command": ["user-to-group", "assign"],
+    "aliases": [],
+    "audience": "public",
+    "positional": ["groupId", "username"]
+  }
+}
+```
+
+`cli` is `null` when the operation gets no command: `x-cli.exclude: true`, or
+a method other than `GET`, `POST`, `PUT`, `PATCH`, `DELETE`.
+
+The rule is d8ctl 0.13.0's naming (a golden test checks every operation
+against its catalog):
+
+1. **`x-cli.command`** (a non-empty array of kebab-case words) is the exact
+   command path: the last word is `verb`, the rest joined by spaces is
+   `resource`. `x-cli.aliases` (arrays of words; requires `command`) are
+   further paths.
+2. Otherwise the **operationId is split**: the verb is its leading known verb
+   (`search`, `create`, `get`, `assign`, `pin`, …, longest first, followed by
+   an uppercase letter), else its leading lowercase word; `resource` is the
+   remainder in kebab case. `searchProcessInstances` → `process-instances
+   search`; `pinClock` → `clock pin`. A verb-only ID (`restore`) uses the verb
+   as resource. `command` is then `[resource, verb]`.
+3. **Collisions** (same `resource` and case-insensitive `verb`) are resolved
+   independently of spec order: a derived name equal to an `x-cli.command`
+   always yields; among derived names the operations are sorted by
+   operationId (code-unit order; ties broken by path, then method), the first
+   keeps the name and the others use the whole operationId in kebab case as
+   `resource`. If a collision remains, the bundle fails.
+4. `audience` is `"operator"` when `x-cli.audience: operator`, or when the
+   operation has no `x-cli` and is excluded from MCP (`x-mcp: false` or
+   `x-mcp.exclude: true`); otherwise `"public"`.
+5. `positional` is `x-cli.positional` (which must bind every path parameter and may name only path or query parameters or top-level request body fields; Path Item parameters are inherited),
+   else the path parameters in the order their placeholders appear in the path.
+
+A malformed `x-cli` (unknown key, a string `command`, non-kebab words, an
+unsupported `audience`, duplicate paths, a path that shadows a derived
+command) fails the bundle with a JSON pointer to the operation.
+
+**Shared test vectors.** The package ships
+[`fixtures/cli-naming.json`](fixtures/cli-naming.json): input operations with
+the expected `cli` for each (plain splits, a verb-only ID, `x-cli` commands,
+aliases, operator audience, exclude, collisions), plus inputs that must throw.
+Tools that name operations outside the bundler (for example d8ctl runtime
+extensions) should run them to stay identical. The implementation is exported
+as `computeCliNaming()`.
+
 ## Per-SDK Configuration
 
 | SDK | `--deref-path-local` | Notes |

@@ -1,0 +1,2035 @@
+{
+ "d8ctlVersion": "0.13.0",
+ "catalogSha256": "sha256:dcfd1b015d1e24c70c3288101ab7cbbab420a4ebda5641d68e787a32eaee0266",
+ "source": "d8ctl catalog --json (namespace \"cluster\")",
+ "commands": [
+  {
+   "operationId": "activateAdHocSubProcessActivities",
+   "resource": "ad-hoc-sub-process-activities",
+   "verb": "activate",
+   "positional": [
+    "adHocSubProcessInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "activateJobs",
+   "resource": "jobs",
+   "verb": "activate",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "addClock",
+   "resource": "clock",
+   "verb": "add",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignClientToGroup",
+   "resource": "client-to-group",
+   "verb": "assign",
+   "positional": [
+    "groupId",
+    "clientId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignClientToTenant",
+   "resource": "client-to-tenant",
+   "verb": "assign",
+   "positional": [
+    "tenantId",
+    "clientId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignGroupToTenant",
+   "resource": "group-to-tenant",
+   "verb": "assign",
+   "positional": [
+    "tenantId",
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignMappingRuleToGroup",
+   "resource": "mapping-rule-to-group",
+   "verb": "assign",
+   "positional": [
+    "groupId",
+    "mappingRuleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignMappingRuleToTenant",
+   "resource": "mapping-rule-to-tenant",
+   "verb": "assign",
+   "positional": [
+    "tenantId",
+    "mappingRuleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignProcessInstanceBusinessId",
+   "resource": "process-instance-business-id",
+   "verb": "assign",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignRoleToClient",
+   "resource": "role-to-client",
+   "verb": "assign",
+   "positional": [
+    "roleId",
+    "clientId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignRoleToGroup",
+   "resource": "role-to-group",
+   "verb": "assign",
+   "positional": [
+    "roleId",
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignRoleToMappingRule",
+   "resource": "role-to-mapping-rule",
+   "verb": "assign",
+   "positional": [
+    "roleId",
+    "mappingRuleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignRoleToTenant",
+   "resource": "role-to-tenant",
+   "verb": "assign",
+   "positional": [
+    "tenantId",
+    "roleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignRoleToUser",
+   "resource": "role-to-user",
+   "verb": "assign",
+   "positional": [
+    "roleId",
+    "username"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignUserTask",
+   "resource": "user-task",
+   "verb": "assign",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignUserToGroup",
+   "resource": "user-to-group",
+   "verb": "assign",
+   "positional": [
+    "groupId",
+    "username"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "assignUserToTenant",
+   "resource": "user-to-tenant",
+   "verb": "assign",
+   "positional": [
+    "tenantId",
+    "username"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "broadcastSignal",
+   "resource": "signal",
+   "verb": "broadcast",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "cancelBatchOperation",
+   "resource": "batch-operation",
+   "verb": "cancel",
+   "positional": [
+    "batchOperationKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "cancelClusterRebalance",
+   "resource": "cluster-rebalance",
+   "verb": "cancel",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "cancelProcessInstance",
+   "resource": "process-instance",
+   "verb": "cancel",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "cancelProcessInstancesBatchOperation",
+   "resource": "process-instances-batch-operation",
+   "verb": "cancel",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "changeClusterMode",
+   "resource": "cluster-mode",
+   "verb": "change",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "changeClusterModeAsClusterAdmin",
+   "resource": "cluster-mode-as-cluster-admin",
+   "verb": "change",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "completeJob",
+   "resource": "job",
+   "verb": "complete",
+   "positional": [
+    "jobKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "completeUserTask",
+   "resource": "user-task",
+   "verb": "complete",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "correlateMessage",
+   "resource": "message",
+   "verb": "correlate",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createAdminUser",
+   "resource": "admin-user",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createAgentInstance",
+   "resource": "agent-instance",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createAuthorization",
+   "resource": "authorization",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createDeployment",
+   "resource": "deployment",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createDocument",
+   "resource": "document",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createDocumentLink",
+   "resource": "document-link",
+   "verb": "create",
+   "positional": [
+    "documentId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createDocuments",
+   "resource": "documents",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createElementInstanceVariables",
+   "resource": "element-instance-variables",
+   "verb": "create",
+   "positional": [
+    "elementInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createGlobalClusterVariable",
+   "resource": "global-cluster-variable",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createGlobalTaskListener",
+   "resource": "global-task-listener",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createGroup",
+   "resource": "group",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createMappingRule",
+   "resource": "mapping-rule",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createProcessInstance",
+   "resource": "process-instance",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createRole",
+   "resource": "role",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createTenant",
+   "resource": "tenant",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createTenantClusterVariable",
+   "resource": "tenant-cluster-variable",
+   "verb": "create",
+   "positional": [
+    "tenantId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "createUser",
+   "resource": "user",
+   "verb": "create",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteAuthorization",
+   "resource": "authorization",
+   "verb": "delete",
+   "positional": [
+    "authorizationKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteDecisionInstance",
+   "resource": "decision-instance",
+   "verb": "delete",
+   "positional": [
+    "decisionEvaluationKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteDecisionInstancesBatchOperation",
+   "resource": "decision-instances-batch-operation",
+   "verb": "delete",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteDocument",
+   "resource": "document",
+   "verb": "delete",
+   "positional": [
+    "documentId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteGlobalClusterVariable",
+   "resource": "global-cluster-variable",
+   "verb": "delete",
+   "positional": [
+    "name"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteGlobalTaskListener",
+   "resource": "global-task-listener",
+   "verb": "delete",
+   "positional": [
+    "id"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteGroup",
+   "resource": "group",
+   "verb": "delete",
+   "positional": [
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteHistoryBackup",
+   "resource": "history-backup",
+   "verb": "delete",
+   "positional": [
+    "backupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteHistoryBackupAsClusterAdmin",
+   "resource": "history-backup-as-cluster-admin",
+   "verb": "delete",
+   "positional": [
+    "backupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteMappingRule",
+   "resource": "mapping-rule",
+   "verb": "delete",
+   "positional": [
+    "mappingRuleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteProcessInstance",
+   "resource": "process-instance",
+   "verb": "delete",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteProcessInstancesBatchOperation",
+   "resource": "process-instances-batch-operation",
+   "verb": "delete",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteResource",
+   "resource": "resource",
+   "verb": "delete",
+   "positional": [
+    "resourceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteRole",
+   "resource": "role",
+   "verb": "delete",
+   "positional": [
+    "roleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteRuntimeBackup",
+   "resource": "runtime-backup",
+   "verb": "delete",
+   "positional": [
+    "backupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteRuntimeBackupAsClusterAdmin",
+   "resource": "runtime-backup-as-cluster-admin",
+   "verb": "delete",
+   "positional": [
+    "backupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteRuntimeBackupState",
+   "resource": "runtime-backup-state",
+   "verb": "delete",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteRuntimeBackupStateAsClusterAdmin",
+   "resource": "runtime-backup-state-as-cluster-admin",
+   "verb": "delete",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteTenant",
+   "resource": "tenant",
+   "verb": "delete",
+   "positional": [
+    "tenantId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteTenantClusterVariable",
+   "resource": "tenant-cluster-variable",
+   "verb": "delete",
+   "positional": [
+    "tenantId",
+    "name"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "deleteUser",
+   "resource": "user",
+   "verb": "delete",
+   "positional": [
+    "username"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "evaluateConditionals",
+   "resource": "conditionals",
+   "verb": "evaluate",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "evaluateDecision",
+   "resource": "decision",
+   "verb": "evaluate",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "evaluateExpression",
+   "resource": "expression",
+   "verb": "evaluate",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "failJob",
+   "resource": "job",
+   "verb": "fail",
+   "positional": [
+    "jobKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getAgentDefinition",
+   "resource": "agent-definition",
+   "verb": "get",
+   "positional": [
+    "agentDefinitionKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getAgentInstance",
+   "resource": "agent-instance",
+   "verb": "get",
+   "positional": [
+    "agentInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getAuditLog",
+   "resource": "audit-log",
+   "verb": "get",
+   "positional": [
+    "auditLogKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getAuthentication",
+   "resource": "authentication",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getAuthorization",
+   "resource": "authorization",
+   "verb": "get",
+   "positional": [
+    "authorizationKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getBatchOperation",
+   "resource": "batch-operation",
+   "verb": "get",
+   "positional": [
+    "batchOperationKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getClock",
+   "resource": "clock",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getClusterExportingStatus",
+   "resource": "cluster-exporting-status",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getClusterRebalance",
+   "resource": "cluster-rebalance",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getClusterStatus",
+   "resource": "cluster-status",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getClusterTopology",
+   "resource": "cluster-topology",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getClusterUpgradeStatus",
+   "resource": "cluster-upgrade-status",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getDecisionDefinition",
+   "resource": "decision-definition",
+   "verb": "get",
+   "positional": [
+    "decisionDefinitionKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getDecisionDefinitionXML",
+   "resource": "decision-definition-xml",
+   "verb": "get",
+   "positional": [
+    "decisionDefinitionKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getDecisionInstance",
+   "resource": "decision-instance",
+   "verb": "get",
+   "positional": [
+    "decisionEvaluationInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getDecisionRequirements",
+   "resource": "decision-requirements",
+   "verb": "get",
+   "positional": [
+    "decisionRequirementsKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getDecisionRequirementsXML",
+   "resource": "decision-requirements-xml",
+   "verb": "get",
+   "positional": [
+    "decisionRequirementsKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getDocument",
+   "resource": "document",
+   "verb": "get",
+   "positional": [
+    "documentId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getElementInstance",
+   "resource": "element-instance",
+   "verb": "get",
+   "positional": [
+    "elementInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getExportingStatus",
+   "resource": "exporting-status",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getFormByKey",
+   "resource": "form-by-key",
+   "verb": "get",
+   "positional": [
+    "formKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getGlobalClusterVariable",
+   "resource": "global-cluster-variable",
+   "verb": "get",
+   "positional": [
+    "name"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getGlobalJobStatistics",
+   "resource": "global-job-statistics",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getGlobalTaskListener",
+   "resource": "global-task-listener",
+   "verb": "get",
+   "positional": [
+    "id"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getGroup",
+   "resource": "group",
+   "verb": "get",
+   "positional": [
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getHistoryBackup",
+   "resource": "history-backup",
+   "verb": "get",
+   "positional": [
+    "backupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getHistoryBackupAsClusterAdmin",
+   "resource": "history-backup-as-cluster-admin",
+   "verb": "get",
+   "positional": [
+    "backupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getIncident",
+   "resource": "incident",
+   "verb": "get",
+   "positional": [
+    "incidentKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getJobErrorStatistics",
+   "resource": "job-error-statistics",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getJobTimeSeriesStatistics",
+   "resource": "job-time-series-statistics",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getJobTypeStatistics",
+   "resource": "job-type-statistics",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getJobWorkerStatistics",
+   "resource": "job-worker-statistics",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getLicense",
+   "resource": "license",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getMappingRule",
+   "resource": "mapping-rule",
+   "verb": "get",
+   "positional": [
+    "mappingRuleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessDefinition",
+   "resource": "process-definition",
+   "verb": "get",
+   "positional": [
+    "processDefinitionKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessDefinitionInstanceStatistics",
+   "resource": "process-definition-instance-statistics",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessDefinitionInstanceVersionStatistics",
+   "resource": "process-definition-instance-version-statistics",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessDefinitionMessageSubscriptionStatistics",
+   "resource": "process-definition-message-subscription-statistics",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessDefinitionStatistics",
+   "resource": "process-definition-statistics",
+   "verb": "get",
+   "positional": [
+    "processDefinitionKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessDefinitionXML",
+   "resource": "process-definition-xml",
+   "verb": "get",
+   "positional": [
+    "processDefinitionKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessInstance",
+   "resource": "process-instance",
+   "verb": "get",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessInstanceCallHierarchy",
+   "resource": "process-instance-call-hierarchy",
+   "verb": "get",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessInstanceSequenceFlows",
+   "resource": "process-instance-sequence-flows",
+   "verb": "get",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessInstanceStatistics",
+   "resource": "process-instance-statistics",
+   "verb": "get",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessInstanceStatisticsByDefinition",
+   "resource": "process-instance-statistics-by-definition",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessInstanceStatisticsByError",
+   "resource": "process-instance-statistics-by-error",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getProcessInstanceWaitStateStatistics",
+   "resource": "process-instance-wait-state-statistics",
+   "verb": "get",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getResource",
+   "resource": "resource",
+   "verb": "get",
+   "positional": [
+    "resourceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getResourceContent",
+   "resource": "resource-content",
+   "verb": "get",
+   "positional": [
+    "resourceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getResourceContentBinary",
+   "resource": "resource-content-binary",
+   "verb": "get",
+   "positional": [
+    "resourceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getRestoreStatus",
+   "resource": "restore-status",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getRole",
+   "resource": "role",
+   "verb": "get",
+   "positional": [
+    "roleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getRuntimeBackup",
+   "resource": "runtime-backup",
+   "verb": "get",
+   "positional": [
+    "backupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getRuntimeBackupAsClusterAdmin",
+   "resource": "runtime-backup-as-cluster-admin",
+   "verb": "get",
+   "positional": [
+    "backupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getRuntimeBackupState",
+   "resource": "runtime-backup-state",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getRuntimeBackupStateAsClusterAdmin",
+   "resource": "runtime-backup-state-as-cluster-admin",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getStartProcessForm",
+   "resource": "start-process-form",
+   "verb": "get",
+   "positional": [
+    "processDefinitionKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getStatus",
+   "resource": "status",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getSystemConfiguration",
+   "resource": "system-configuration",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getTenant",
+   "resource": "tenant",
+   "verb": "get",
+   "positional": [
+    "tenantId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getTenantClusterVariable",
+   "resource": "tenant-cluster-variable",
+   "verb": "get",
+   "positional": [
+    "tenantId",
+    "name"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getTopology",
+   "resource": "topology",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getUsageMetrics",
+   "resource": "usage-metrics",
+   "verb": "get",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getUser",
+   "resource": "user",
+   "verb": "get",
+   "positional": [
+    "username"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getUserTask",
+   "resource": "user-task",
+   "verb": "get",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getUserTaskForm",
+   "resource": "user-task-form",
+   "verb": "get",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "getVariable",
+   "resource": "variable",
+   "verb": "get",
+   "positional": [
+    "variableKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "listHistoryBackups",
+   "resource": "history-backups",
+   "verb": "list",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "listHistoryBackupsAsClusterAdmin",
+   "resource": "history-backups-as-cluster-admin",
+   "verb": "list",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "listRuntimeBackups",
+   "resource": "runtime-backups",
+   "verb": "list",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "listRuntimeBackupsAsClusterAdmin",
+   "resource": "runtime-backups-as-cluster-admin",
+   "verb": "list",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "listSecrets",
+   "resource": "secrets",
+   "verb": "list",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "lookupUserTask",
+   "resource": "user-task",
+   "verb": "lookup",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "migrateProcessInstance",
+   "resource": "process-instance",
+   "verb": "migrate",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "migrateProcessInstancesBatchOperation",
+   "resource": "process-instances-batch-operation",
+   "verb": "migrate",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "modifyProcessInstance",
+   "resource": "process-instance",
+   "verb": "modify",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "modifyProcessInstancesBatchOperation",
+   "resource": "process-instances-batch-operation",
+   "verb": "modify",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "pauseClusterExporting",
+   "resource": "cluster-exporting",
+   "verb": "pause",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "pauseExporting",
+   "resource": "exporting",
+   "verb": "pause",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "pinClock",
+   "resource": "clock",
+   "verb": "pin",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "publishMessage",
+   "resource": "message",
+   "verb": "publish",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resetClock",
+   "resource": "clock",
+   "verb": "reset",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resolveIncident",
+   "resource": "incident",
+   "verb": "resolve",
+   "positional": [
+    "incidentKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resolveIncidentsBatchOperation",
+   "resource": "incidents-batch-operation",
+   "verb": "resolve",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resolveProcessInstanceIncidents",
+   "resource": "process-instance-incidents",
+   "verb": "resolve",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resolveSecrets",
+   "resource": "secrets",
+   "verb": "resolve",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "restore",
+   "resource": "restore",
+   "verb": "restore",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "restoreAsClusterAdmin",
+   "resource": "as-cluster-admin",
+   "verb": "restore",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resumeBatchOperation",
+   "resource": "batch-operation",
+   "verb": "resume",
+   "positional": [
+    "batchOperationKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resumeClusterExporting",
+   "resource": "cluster-exporting",
+   "verb": "resume",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resumeExporting",
+   "resource": "exporting",
+   "verb": "resume",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resumeProcessInstance",
+   "resource": "process-instance",
+   "verb": "resume",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "resumeProcessInstancesBatchOperation",
+   "resource": "process-instances-batch-operation",
+   "verb": "resume",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchAgentDefinitions",
+   "resource": "agent-definitions",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchAgentInstanceHistory",
+   "resource": "agent-instance-history",
+   "verb": "search",
+   "positional": [
+    "agentInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchAgentInstances",
+   "resource": "agent-instances",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchAuditLogs",
+   "resource": "audit-logs",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchAuthorizations",
+   "resource": "authorizations",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchBatchOperationItems",
+   "resource": "batch-operation-items",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchBatchOperations",
+   "resource": "batch-operations",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchClientsForGroup",
+   "resource": "clients-for-group",
+   "verb": "search",
+   "positional": [
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchClientsForRole",
+   "resource": "clients-for-role",
+   "verb": "search",
+   "positional": [
+    "roleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchClientsForTenant",
+   "resource": "clients-for-tenant",
+   "verb": "search",
+   "positional": [
+    "tenantId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchClusterVariables",
+   "resource": "cluster-variables",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchCorrelatedMessageSubscriptions",
+   "resource": "correlated-message-subscriptions",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchDecisionDefinitions",
+   "resource": "decision-definitions",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchDecisionInstances",
+   "resource": "decision-instances",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchDecisionRequirements",
+   "resource": "decision-requirements",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchElementInstanceIncidents",
+   "resource": "element-instance-incidents",
+   "verb": "search",
+   "positional": [
+    "elementInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchElementInstanceWaitStates",
+   "resource": "element-instance-wait-states",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchElementInstances",
+   "resource": "element-instances",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchGlobalTaskListeners",
+   "resource": "global-task-listeners",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchGroupIdsForTenant",
+   "resource": "group-ids-for-tenant",
+   "verb": "search",
+   "positional": [
+    "tenantId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchGroups",
+   "resource": "groups",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchGroupsForRole",
+   "resource": "groups-for-role",
+   "verb": "search",
+   "positional": [
+    "roleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchIncidents",
+   "resource": "incidents",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchJobs",
+   "resource": "jobs",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchMappingRule",
+   "resource": "mapping-rule",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchMappingRulesForGroup",
+   "resource": "mapping-rules-for-group",
+   "verb": "search",
+   "positional": [
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchMappingRulesForRole",
+   "resource": "mapping-rules-for-role",
+   "verb": "search",
+   "positional": [
+    "roleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchMappingRulesForTenant",
+   "resource": "mapping-rules-for-tenant",
+   "verb": "search",
+   "positional": [
+    "tenantId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchMessageSubscriptions",
+   "resource": "message-subscriptions",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchOwnAuthorizations",
+   "resource": "own-authorizations",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchProcessDefinitionVariableNames",
+   "resource": "process-definition-variable-names",
+   "verb": "search",
+   "positional": [
+    "processDefinitionKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchProcessDefinitions",
+   "resource": "process-definitions",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchProcessInstanceIncidents",
+   "resource": "process-instance-incidents",
+   "verb": "search",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchProcessInstances",
+   "resource": "process-instances",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchResources",
+   "resource": "resources",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchRoles",
+   "resource": "roles",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchRolesForGroup",
+   "resource": "roles-for-group",
+   "verb": "search",
+   "positional": [
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchRolesForTenant",
+   "resource": "roles-for-tenant",
+   "verb": "search",
+   "positional": [
+    "tenantId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchTenants",
+   "resource": "tenants",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchUserTaskAuditLogs",
+   "resource": "user-task-audit-logs",
+   "verb": "search",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchUserTaskEffectiveVariables",
+   "resource": "user-task-effective-variables",
+   "verb": "search",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchUserTaskVariables",
+   "resource": "user-task-variables",
+   "verb": "search",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchUserTasks",
+   "resource": "user-tasks",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchUsers",
+   "resource": "users",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchUsersForGroup",
+   "resource": "users-for-group",
+   "verb": "search",
+   "positional": [
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchUsersForRole",
+   "resource": "users-for-role",
+   "verb": "search",
+   "positional": [
+    "roleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchUsersForTenant",
+   "resource": "users-for-tenant",
+   "verb": "search",
+   "positional": [
+    "tenantId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "searchVariables",
+   "resource": "variables",
+   "verb": "search",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "suspendBatchOperation",
+   "resource": "batch-operation",
+   "verb": "suspend",
+   "positional": [
+    "batchOperationKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "suspendProcessInstance",
+   "resource": "process-instance",
+   "verb": "suspend",
+   "positional": [
+    "processInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "suspendProcessInstancesBatchOperation",
+   "resource": "process-instances-batch-operation",
+   "verb": "suspend",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "syncRuntimeBackupState",
+   "resource": "runtime-backup-state",
+   "verb": "sync",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "syncRuntimeBackupStateAsClusterAdmin",
+   "resource": "runtime-backup-state-as-cluster-admin",
+   "verb": "sync",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "takeHistoryBackup",
+   "resource": "history-backup",
+   "verb": "take",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "takeHistoryBackupAsClusterAdmin",
+   "resource": "history-backup-as-cluster-admin",
+   "verb": "take",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "takeRuntimeBackup",
+   "resource": "runtime-backup",
+   "verb": "take",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "takeRuntimeBackupAsClusterAdmin",
+   "resource": "runtime-backup-as-cluster-admin",
+   "verb": "take",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "throwJobError",
+   "resource": "job-error",
+   "verb": "throw",
+   "positional": [
+    "jobKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "triggerClusterRebalance",
+   "resource": "cluster-rebalance",
+   "verb": "trigger",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignClientFromGroup",
+   "resource": "client-from-group",
+   "verb": "unassign",
+   "positional": [
+    "groupId",
+    "clientId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignClientFromTenant",
+   "resource": "client-from-tenant",
+   "verb": "unassign",
+   "positional": [
+    "tenantId",
+    "clientId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignGroupFromTenant",
+   "resource": "group-from-tenant",
+   "verb": "unassign",
+   "positional": [
+    "tenantId",
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignMappingRuleFromGroup",
+   "resource": "mapping-rule-from-group",
+   "verb": "unassign",
+   "positional": [
+    "groupId",
+    "mappingRuleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignMappingRuleFromTenant",
+   "resource": "mapping-rule-from-tenant",
+   "verb": "unassign",
+   "positional": [
+    "tenantId",
+    "mappingRuleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignRoleFromClient",
+   "resource": "role-from-client",
+   "verb": "unassign",
+   "positional": [
+    "roleId",
+    "clientId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignRoleFromGroup",
+   "resource": "role-from-group",
+   "verb": "unassign",
+   "positional": [
+    "roleId",
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignRoleFromMappingRule",
+   "resource": "role-from-mapping-rule",
+   "verb": "unassign",
+   "positional": [
+    "roleId",
+    "mappingRuleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignRoleFromTenant",
+   "resource": "role-from-tenant",
+   "verb": "unassign",
+   "positional": [
+    "tenantId",
+    "roleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignRoleFromUser",
+   "resource": "role-from-user",
+   "verb": "unassign",
+   "positional": [
+    "roleId",
+    "username"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignUserFromGroup",
+   "resource": "user-from-group",
+   "verb": "unassign",
+   "positional": [
+    "groupId",
+    "username"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignUserFromTenant",
+   "resource": "user-from-tenant",
+   "verb": "unassign",
+   "positional": [
+    "tenantId",
+    "username"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "unassignUserTask",
+   "resource": "user-task",
+   "verb": "unassign",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateAgentInstance",
+   "resource": "agent-instance",
+   "verb": "update",
+   "positional": [
+    "agentInstanceKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateAuthorization",
+   "resource": "authorization",
+   "verb": "update",
+   "positional": [
+    "authorizationKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateGlobalClusterVariable",
+   "resource": "global-cluster-variable",
+   "verb": "update",
+   "positional": [
+    "name"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateGlobalTaskListener",
+   "resource": "global-task-listener",
+   "verb": "update",
+   "positional": [
+    "id"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateGroup",
+   "resource": "group",
+   "verb": "update",
+   "positional": [
+    "groupId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateJob",
+   "resource": "job",
+   "verb": "update",
+   "positional": [
+    "jobKey"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateJobsBatchOperation",
+   "resource": "jobs-batch-operation",
+   "verb": "update",
+   "positional": [],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateMappingRule",
+   "resource": "mapping-rule",
+   "verb": "update",
+   "positional": [
+    "mappingRuleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateRole",
+   "resource": "role",
+   "verb": "update",
+   "positional": [
+    "roleId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateTenant",
+   "resource": "tenant",
+   "verb": "update",
+   "positional": [
+    "tenantId"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateTenantClusterVariable",
+   "resource": "tenant-cluster-variable",
+   "verb": "update",
+   "positional": [
+    "tenantId",
+    "name"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateUser",
+   "resource": "user",
+   "verb": "update",
+   "positional": [
+    "username"
+   ],
+   "operatorOnly": false
+  },
+  {
+   "operationId": "updateUserTask",
+   "resource": "user-task",
+   "verb": "update",
+   "positional": [
+    "userTaskKey"
+   ],
+   "operatorOnly": false
+  }
+ ]
+}
