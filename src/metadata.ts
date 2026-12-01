@@ -953,11 +953,18 @@ function schemaTypes(
   const types = new Set<string>();
   // Shared composition members (diamonds) are visited once: only the union of
   // types matters, and re-walking them is exponential in nesting depth. Cycles
-  // are still caught by the $ref chain check before a node is (re)entered.
-  const seen = new Set<object>();
+  // are tracked by object identity on the active path, so equivalent pointer
+  // spellings (`%41` vs `A`) or interior pointers back into an active schema
+  // still throw instead of being short-circuited as already seen.
+  const done = new Set<object>();
+  const active = new Set<object>();
   const visit = (node: unknown, chain: string[]): void => {
-    if (!node || typeof node !== 'object' || seen.has(node)) return;
-    seen.add(node);
+    if (!node || typeof node !== 'object') return;
+    if (active.has(node)) {
+      throw new Error(`Cyclic schema reference while computing schema types of ${where}: ${chain.join(' -> ')}`);
+    }
+    if (done.has(node)) return;
+    active.add(node);
     const n = node as Record<string, unknown>;
     const t = n['type'];
     if (typeof t === 'string') types.add(t);
@@ -970,6 +977,8 @@ function schemaTypes(
       const list = n[key];
       if (Array.isArray(list)) for (const m of list) visit(m, chain);
     }
+    active.delete(node);
+    done.add(node);
   };
   visit(start, []);
   return [...types].sort();
@@ -998,14 +1007,20 @@ function collectBodyFields(
   componentSchemas: Record<string, unknown>,
   out: Map<string, Set<string>>,
   visiting: Set<Record<string, unknown>>,
-  collectTypes: boolean
+  collectTypes: boolean,
+  active: Set<Record<string, unknown>> = new Set()
 ): void {
-  if (!schema || typeof schema !== 'object' || visiting.has(schema)) return;
+  if (!schema || typeof schema !== 'object') return;
+  if (active.has(schema)) {
+    throw new Error('Cyclic schema reference ($ref/allOf/oneOf/anyOf) while computing body fields');
+  }
+  if (visiting.has(schema)) return;
   visiting.add(schema);
+  active.add(schema);
   const ref = schema['$ref'];
   if (typeof ref === 'string') {
     // Follow the reference AND keep collecting this node's siblings below.
-    collectBodyFields(followSchemaPointer(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting, collectTypes);
+    collectBodyFields(followSchemaPointer(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting, collectTypes, active);
   }
   const props = schema['properties'];
   if (props && typeof props === 'object') {
@@ -1020,9 +1035,10 @@ function collectBodyFields(
   for (const key of ['allOf', 'oneOf', 'anyOf']) {
     const list = schema[key];
     if (Array.isArray(list)) {
-      for (const s of list) collectBodyFields(s as Record<string, unknown>, componentSchemas, out, visiting, collectTypes);
+      for (const s of list) collectBodyFields(s as Record<string, unknown>, componentSchemas, out, visiting, collectTypes, active);
     }
   }
+  active.delete(schema);
 }
 
 /**

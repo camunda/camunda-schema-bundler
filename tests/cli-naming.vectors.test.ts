@@ -422,6 +422,21 @@ describe('cli neutral facts (options.facts)', () => {
     expect(() => extractMetadata(s, schemas, 'h', undefined, { facts: true })).toThrow(/Cyclic \$ref chain/);
   });
 
+  it('throws on cycles hidden by equivalent or interior pointers (parameter and body)', () => {
+    const variants: Record<string, unknown>[] = [
+      // Percent-encoded spelling of the same pointer.
+      { A: { $ref: '#/components/schemas/%41' } },
+      // Interior pointer back into the active schema.
+      { A: { allOf: [{ $ref: '#/components/schemas/A/allOf/0' }] } },
+    ];
+    for (const schemas of variants) {
+      const param = { components: { schemas }, paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/A' } }] } } } };
+      expect(() => extractMetadata(param, schemas, 'h', undefined, { facts: true })).toThrow(/Cyclic/);
+      const body = { components: { schemas }, paths: { '/w': { post: { operationId: 'postW', requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/A' } } } } } } } };
+      expect(() => extractMetadata(body, schemas, 'h', undefined, { facts: true })).toThrow(/Cyclic/);
+    }
+  });
+
   it('throws on a dangling $ref in a parameter schema', () => {
     const s = { paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/Nope' } }] } } } };
     expect(() => extractMetadata(s, {}, 'h', undefined, { facts: true })).toThrow(/schema types of GET \/w\/\{id\} parameter id/);
