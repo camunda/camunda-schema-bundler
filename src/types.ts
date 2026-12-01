@@ -1,3 +1,4 @@
+import type { OperationCli } from './cli-naming.js';
 /**
  * Type definitions for the Camunda Schema Bundler.
  */
@@ -377,6 +378,13 @@ export interface OperationSummary {
    * are also included here for completeness.
    */
   vendorExtensions?: Record<string, unknown>;
+
+  /**
+   * CLI command naming (schemaVersion 2.1.0). `null` when the operation gets
+   * no command: `x-cli.exclude: true`, or a method other than
+   * GET/POST/PUT/PATCH/DELETE. Always set on emitted metadata.
+   */
+  cli?: OperationCli | null;
 }
 
 export interface OperationQueryParam {

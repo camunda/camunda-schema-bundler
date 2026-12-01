@@ -439,8 +439,8 @@ describe('extractMetadata', () => {
 
   // ── #21: consolidated endpoint metadata ────────────────────────────────────
 
-  it('bumps spec-metadata schemaVersion to 2.0.0', () => {
-    expect(metadata.schemaVersion).toBe('2.0.0');
+  it('bumps spec-metadata schemaVersion to 2.1.0', () => {
+    expect(metadata.schemaVersion).toBe('2.1.0');
   });
 
   it('populates sourceFile from the per-operation source-file map', () => {

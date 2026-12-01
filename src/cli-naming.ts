@@ -1,0 +1,372 @@
+/**
+ * CLI command naming per operation (camunda-schema-bundler#65).
+ *
+ * Computes the `resource verb` command name that command-line tools built
+ * from the Orchestration Cluster API (d8ctl, c8ctl) expose for each
+ * operation, so every consumer gets identical names from one implementation.
+ *
+ * The specification is d8ctl 0.13.0's behaviour (`source/d8ctl/specmodel.d`:
+ * `splitOp`, `kebab`, `x-cli` handling), with one deliberate change: the
+ * collision fallback is independent of the order the spec is walked in.
+ *
+ * Contract: every input either gets a deterministic name, or this module
+ * throws. It never silently drops or guesses.
+ */
+
+/** The `cli` object emitted on every `OperationSummary`. */
+export interface OperationCli {
+  /**
+   * Resource group. Kebab case for operationId-derived names; for an
+   * `x-cli.command` path of more than two words, the group words joined by
+   * single spaces (e.g. `"feature task"`). Empty string for a one-word
+   * `x-cli.command`.
+   */
+  resource: string;
+  /** Leaf verb (the last word of the command path). */
+  verb: string;
+  /** The exact command path: `x-cli.command` when set, else `[resource, verb]`. */
+  command: string[];
+  /** Further command paths from `x-cli.aliases`. Empty when none. */
+  aliases: string[][];
+  /**
+   * `"operator"` when `x-cli.audience` is `operator`, or when the operation
+   * has no `x-cli` and is excluded from MCP (`x-mcp: false` or
+   * `x-mcp.exclude: true`). Otherwise `"public"`.
+   */
+  audience: 'public' | 'operator';
+  /**
+   * Positional argument names: `x-cli.positional` when set, else the path
+   * parameters in the order their `{placeholder}` appears in the path.
+   */
+  positional: string[];
+}
+
+/** The operation fields naming depends on. */
+export interface CliNamingInput {
+  operationId: string;
+  method: string;
+  path: string;
+  pathParams: string[];
+  vendorExtensions?: Record<string, unknown>;
+}
+
+export class CliNamingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CliNamingError';
+  }
+}
+
+/** Only these methods get a CLI name (the transport sends nothing else). */
+export const CLI_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+
+/** Verbs recognised at the start of an operationId (d8ctl 0.13.0 `VERBS`). */
+const VERB_LIST = [
+  'search', 'create', 'update', 'delete', 'cancel', 'trigger', 'assign',
+  'unassign', 'complete', 'fail', 'throw', 'activate', 'pin', 'reset',
+  'take', 'list', 'resume', 'suspend', 'migrate', 'modify', 'resolve',
+  'publish', 'correlate', 'evaluate', 'deploy', 'get', 'broadcast',
+  'pause', 'restore', 'change', 'sync',
+];
+/** Longest first, stable for equal lengths (as d8ctl sorts them). */
+export const CLI_VERBS: readonly string[] = VERB_LIST.map((v, i) => ({ v, i }))
+  .sort((a, b) => b.v.length - a.v.length || a.i - b.i)
+  .map(({ v }) => v);
+
+/** `camelCase/stuff` → `camel-case-stuff`. */
+export function kebab(s: string): string {
+  return s
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+/, '')
+    .replace(/-+$/, '')
+    .toLowerCase();
+}
+
+/**
+ * operationId → [verb, resource-remainder], e.g. `searchProcessInstances` →
+ * [`search`, `ProcessInstances`]. A verb-only ID returns the ID as resource.
+ */
+export function splitOperationId(oid: string): [string, string] {
+  for (const v of CLI_VERBS) {
+    if (oid === v) return [v, oid];
+    if (oid.startsWith(v) && oid.length > v.length && isUpper(oid[v.length])) {
+      return [v, oid.slice(v.length)];
+    }
+  }
+  const m = /^([a-z]+)(.*)$/s.exec(oid);
+  if (m) return [m[1], m[2].length ? m[2] : oid];
+  return [oid, oid];
+}
+
+function isUpper(c: string): boolean {
+  return c >= 'A' && c <= 'Z';
+}
+
+interface ParsedCliExt {
+  present: boolean;
+  command: string[];
+  aliases: string[][];
+  audience: string;
+  exclude: boolean;
+  positional: string[];
+}
+
+const CLI_EXT_KEYS = new Set(['command', 'aliases', 'audience', 'exclude', 'positional']);
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** Parse and validate `x-cli`; throws on any malformed value. */
+function parseCliExt(ext: Record<string, unknown> | undefined, where: string): ParsedCliExt {
+  const c: ParsedCliExt = {
+    present: false, command: [], aliases: [], audience: '', exclude: false, positional: [],
+  };
+  if (!ext || !('x-cli' in ext)) return c;
+  const x = ext['x-cli'];
+  c.present = true;
+  if (!isObject(x)) throw new CliNamingError(`${where}: x-cli must be an object`);
+  for (const [k, v] of Object.entries(x)) {
+    if (!CLI_EXT_KEYS.has(k)) throw new CliNamingError(`${where}: unknown x-cli key '${k}'`);
+    switch (k) {
+      case 'command':
+        c.command = parseWordPath(v, `${where}/x-cli/command`, 'x-cli.command');
+        break;
+      case 'aliases':
+        if (!Array.isArray(v)) {
+          throw new CliNamingError(`${where}/x-cli/aliases: x-cli.aliases must be an array of word arrays`);
+        }
+        c.aliases = v.map((a, i) => parseWordPath(a, `${where}/x-cli/aliases/${i}`, 'x-cli.aliases entry'));
+        break;
+      case 'audience':
+        if (typeof v !== 'string') throw new CliNamingError(`${where}/x-cli/audience: x-cli.audience must be a string`);
+        if (v !== 'operator') {
+          throw new CliNamingError(
+            `${where}/x-cli/audience: unsupported x-cli.audience '${v}' (only 'operator' is defined)`
+          );
+        }
+        c.audience = v;
+        break;
+      case 'exclude':
+        if (typeof v !== 'boolean') throw new CliNamingError(`${where}/x-cli/exclude: x-cli.exclude must be a boolean`);
+        c.exclude = v;
+        break;
+      case 'positional':
+        if (!Array.isArray(v)) {
+          throw new CliNamingError(`${where}/x-cli/positional: x-cli.positional must be an array of names`);
+        }
+        c.positional = v.map((p, i) => {
+          if (typeof p !== 'string' || !p.length) {
+            throw new CliNamingError(
+              `${where}/x-cli/positional/${i}: x-cli.positional entries must be non-empty names`
+            );
+          }
+          return p;
+        });
+        break;
+    }
+  }
+  if (c.aliases.length && !c.command.length) {
+    throw new CliNamingError(`${where}/x-cli/aliases: x-cli.aliases requires x-cli.command`);
+  }
+  return c;
+}
+
+function parseWordPath(v: unknown, where: string, what: string): string[] {
+  if (typeof v === 'string') {
+    throw new CliNamingError(
+      `${where}: ${what} must be an array of kebab-case words (e.g. ["start", "feature"]), not the string '${v}'`
+    );
+  }
+  if (!Array.isArray(v) || v.length === 0) {
+    throw new CliNamingError(`${where}: ${what} must be a non-empty array of kebab-case words`);
+  }
+  return v.map((w, i) => {
+    if (typeof w !== 'string' || !w.length || w !== kebab(w)) {
+      throw new CliNamingError(`${where}/${i}: ${what} words must be non-empty kebab-case strings`);
+    }
+    return w;
+  });
+}
+
+function isMcpExcluded(ext: Record<string, unknown> | undefined): boolean {
+  const x = ext?.['x-mcp'];
+  if (typeof x === 'boolean') return !x;
+  if (isObject(x) && typeof x['exclude'] === 'boolean') return x['exclude'];
+  return false;
+}
+
+/**
+ * `params` ordered by where their `{name}` placeholder appears in `path`.
+ * Names without a placeholder keep their relative order, last.
+ */
+export function placeholderOrder(path: string, params: readonly string[]): string[] {
+  return params
+    .map((p, i) => {
+      const at = path.indexOf(`{${p}}`);
+      return { at: at < 0 ? Number.MAX_SAFE_INTEGER : at, i, p };
+    })
+    .sort((a, b) => a.at - b.at || a.i - b.i)
+    .map(({ p }) => p);
+}
+
+function pointer(op: CliNamingInput): string {
+  const esc = op.path.replace(/~/g, '~0').replace(/\//g, '~1');
+  return `#/paths/${esc}/${op.method.toLowerCase()}`;
+}
+
+/**
+ * Compute the `cli` naming for every operation. Returns an array aligned with
+ * `ops`; an entry is `null` for an operation that gets no command
+ * (`x-cli.exclude: true`, or a method outside {@link CLI_METHODS}).
+ *
+ * Naming rule (d8ctl 0.13.0):
+ * 1. `x-cli.command` (non-empty array of kebab-case words) is the command:
+ *    the last word is the verb, the rest (space-joined) the resource.
+ * 2. Otherwise the operationId is split into a leading verb and a remainder;
+ *    the resource is the remainder in kebab case (a verb-only ID uses the
+ *    verb itself as resource).
+ * 3. Collisions (same resource and case-insensitive verb) are resolved
+ *    independently of input order: an operationId-derived command colliding
+ *    with an `x-cli.command` always falls back; among derived commands the
+ *    operations are sorted by operationId, the first keeps the derived name
+ *    and the others use the whole operationId in kebab case as resource
+ *    (ties on operationId, e.g. dereferenced Path Item aliases, are broken
+ *    by path, then method). Any collision that remains throws.
+ *
+ * Throws {@link CliNamingError} on a malformed `x-cli`, an unresolvable collision, or an `x-cli` path that would
+ * shadow a derived command.
+ */
+export function computeCliNaming(ops: readonly CliNamingInput[]): (OperationCli | null)[] {
+  const result: (OperationCli | null)[] = ops.map(() => null);
+  interface Pending {
+    op: CliNamingInput;
+    index: number;
+    ext: ParsedCliExt;
+    resource: string;
+    verb: string;
+    explicit: boolean;
+  }
+  const pending: Pending[] = [];
+
+  ops.forEach((op, index) => {
+    const ext = parseCliExt(op.vendorExtensions, pointer(op));
+    if (ext.exclude || !(CLI_METHODS as readonly string[]).includes(op.method.toUpperCase())) {
+      return; // stays null: no command
+    }
+    if (ext.command.length) {
+      pending.push({
+        op, index, ext, explicit: true,
+        resource: ext.command.slice(0, -1).join(' '),
+        verb: ext.command[ext.command.length - 1],
+      });
+    } else {
+      const [verb, rest] = splitOperationId(op.operationId);
+      pending.push({ op, index, ext, explicit: false, verb, resource: kebab(rest) || kebab(verb) });
+    }
+  });
+  const order = (a: Pending, b: Pending) =>
+    cmp(a.op.operationId, b.op.operationId) || cmp(a.op.path, b.op.path) || cmp(a.op.method, b.op.method);
+
+  const key = (resource: string, verb: string) => `${resource}\0${verb.toLowerCase()}`;
+  const taken = new Map<string, string>(); // key → operationId
+
+  // Explicit paths: duplicates (command or alias) are ambiguous.
+  const explicitPaths: { path: string[]; opId: string }[] = [];
+  const explicit = pending.filter((p) => p.explicit).sort(order);
+  for (const p of explicit) {
+    for (const path of [p.ext.command, ...p.ext.aliases]) {
+      const dup = explicitPaths.find((e) => e.path.join(' ') === path.join(' '));
+      if (dup) {
+        throw new CliNamingError(
+          `${pointer(p.op)}: duplicate x-cli command path '${path.join(' ')}' for ${p.op.operationId} (also ${dup.opId})`
+        );
+      }
+      explicitPaths.push({ path, opId: p.op.operationId });
+    }
+    taken.set(key(p.resource, p.verb), p.op.operationId);
+  }
+
+  // Derived names: group by key, resolve in operationId order.
+  const derived = pending.filter((p) => !p.explicit).sort(order);
+  const fallback: Pending[] = [];
+  for (const p of derived) {
+    const k = key(p.resource, p.verb);
+    if (taken.has(k)) fallback.push(p);
+    else taken.set(k, p.op.operationId);
+  }
+  for (const p of fallback) {
+    const original = `${p.resource} ${p.verb}`;
+    p.resource = kebab(p.op.operationId);
+    const k = key(p.resource, p.verb);
+    const holder = taken.get(k);
+    if (holder !== undefined) {
+      throw new CliNamingError(
+        `${pointer(p.op)}: duplicate command '${p.resource} ${p.verb}' for ${p.op.operationId}: ` +
+          `'${original}' is taken and the fallback is taken by ${holder}`
+      );
+    }
+    taken.set(k, p.op.operationId);
+  }
+
+  // An explicit path equal to, or a prefix of, either accepted order of a
+  // derived command would shadow it.
+  for (const p of derived) {
+    for (const d of [[p.resource, p.verb], [p.verb, p.resource]]) {
+      const dl = d.map((w) => w.toLowerCase());
+      for (const e of explicitPaths) {
+        const kl = e.path.map((w) => w.toLowerCase());
+        const n = Math.min(kl.length, dl.length);
+        if (kl.slice(0, n).join('\0') === dl.slice(0, n).join('\0')) {
+          throw new CliNamingError(
+            `${pointer(p.op)}: x-cli command path '${e.path.join(' ')}' (${e.opId}) conflicts with the command ` +
+              `'${d.join(' ')}' derived from ${p.op.operationId} (give it an x-cli.command, or pick another path)`
+          );
+        }
+      }
+    }
+  }
+
+  for (const p of pending) {
+    const positional = p.ext.positional.length
+      ? validatePositional(p.op, p.ext.positional)
+      : placeholderOrder(p.op.path, p.op.pathParams);
+    result[p.index] = {
+      resource: p.resource,
+      verb: p.verb,
+      command: p.explicit ? [...p.ext.command] : [p.resource, p.verb],
+      aliases: p.ext.aliases.map((a) => [...a]),
+      audience:
+        p.ext.audience === 'operator' || (!p.ext.present && isMcpExcluded(p.op.vendorExtensions))
+          ? 'operator'
+          : 'public',
+      positional,
+    };
+  }
+  return result;
+}
+
+/** `x-cli.positional` names each argument at most once and binds every path parameter. */
+function validatePositional(op: CliNamingInput, positional: string[]): string[] {
+  const seen = new Set<string>();
+  positional.forEach((p, i) => {
+    if (seen.has(p)) {
+      throw new CliNamingError(`${pointer(op)}/x-cli/positional/${i}: duplicate x-cli.positional name '${p}'`);
+    }
+    seen.add(p);
+  });
+  for (const pp of op.pathParams) {
+    if (!seen.has(pp)) {
+      throw new CliNamingError(
+        `${pointer(op)}/x-cli/positional: x-cli.positional omits path parameter '${pp}' of ${op.operationId}`
+      );
+    }
+  }
+  return [...positional];
+}
+
+/** Code-unit order: locale-independent, so names never depend on the host. */
+function cmp(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}

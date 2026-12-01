@@ -22,6 +22,7 @@ import type {
   DeprecatedEnumMemberEntry,
   SemanticProviderEntry,
 } from './types.js';
+import { computeCliNaming } from './cli-naming.js';
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'] as const;
 
@@ -41,11 +42,15 @@ export function extractMetadata(
     spec,
     sourceFileByOp
   );
+  const cliByOp = computeCliNaming(operations);
+  operations.forEach((op, i) => {
+    op.cli = cliByOp[i];
+  });
   const deprecatedEnumMembers = extractDeprecatedEnumMembers(schemas);
   const semanticProviders = extractSemanticProviders(schemas);
 
   return {
-    schemaVersion: '2.0.0',
+    schemaVersion: '2.1.0',
     specHash,
     semanticKeys: semanticKeys.sort((a, b) => a.name.localeCompare(b.name)),
     unions: unions.sort((a, b) => a.name.localeCompare(b.name)),
