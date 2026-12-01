@@ -525,7 +525,7 @@ function extractOperations(
           }
           // Check all JSON-like content types
           for (const [contentType, mediaObj] of Object.entries(content)) {
-            if (!/json|octet|multipart|form-urlencoded|text\//i.test(contentType)) continue;
+            if (!/json|octet|multipart|text\//i.test(contentType)) continue;
             const media = mediaObj as Record<string, unknown> | undefined;
             const rawSchema = media?.['schema'] as Record<string, unknown> | undefined;
             if (!rawSchema) continue;
