@@ -34,8 +34,17 @@ export {
   CliNamingError,
   CLI_METHODS,
   CLI_VERBS,
+  DEFAULT_CLI_VERBS,
+  sortVerbs,
 } from './cli-naming.js';
-export type { OperationCli, CliNamingInput } from './cli-naming.js';
+export type {
+  OperationCli,
+  CliNamingInput,
+  CliNamingOptions,
+  CliCollisionFallback,
+  CliPositionalFact,
+  CliInputLocation,
+} from './cli-naming.js';
 export type { FetchOptions, FetchResult } from './fetch.js';
 export {
   hashDirectoryTree,

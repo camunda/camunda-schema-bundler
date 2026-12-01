@@ -40,6 +40,7 @@ export async function fetchAndBundle(
     allowPathLocalParameterRefs: options.allowPathLocalParameterRefs,
     allowPathLocalResponseRefs: options.allowPathLocalResponseRefs,
     allowComponentInteriorRefs: options.allowComponentInteriorRefs,
+    cliNaming: options.cliNaming,
     allowAmbiguousInlines: options.allowAmbiguousInlines,
   });
 }

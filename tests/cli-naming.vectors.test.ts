@@ -1,12 +1,17 @@
 /**
- * Runs the published shared test vectors (fixtures/cli-naming.json) that
- * d8ctl uses to keep its runtime-extension naming identical, and guards the
- * order-independence of the collision rule for every case.
+ * Runs the published shared test vectors (fixtures/cli-naming.json, synthetic
+ * operations only) and guards the order-independence of the collision rule
+ * for every case.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { computeCliNaming, CliNamingError, type CliNamingInput } from '../src/cli-naming.js';
+import {
+  computeCliNaming,
+  CliNamingError,
+  DEFAULT_CLI_VERBS,
+  type CliNamingInput,
+} from '../src/cli-naming.js';
 import { extractMetadata } from '../src/metadata.js';
 
 const vectors = JSON.parse(
@@ -244,5 +249,312 @@ describe('extractMetadata emits cli', () => {
   it('fails the bundle on a malformed x-cli', () => {
     const bad = { paths: { '/a': { get: { operationId: 'getA', 'x-cli': { command: 'a get' } } } } };
     expect(() => extractMetadata(bad, {}, 'h')).toThrow(/#\/paths\/~1a\/get\/x-cli\/command/);
+  });
+});
+
+describe('cli naming options', () => {
+  const op = (operationId: string, path: string, extra: Partial<CliNamingInput> = {}): CliNamingInput => ({
+    operationId, method: 'post', path, pathParams: [], ...extra,
+  });
+
+  it('defaults are the documented defaults (explicit defaults give identical output for every vector)', () => {
+    for (const c of vectors.cases) {
+      const implicit = computeCliNaming(c.operations);
+      expect(computeCliNaming(c.operations, {})).toEqual(implicit);
+      expect(
+        computeCliNaming(c.operations, { verbs: DEFAULT_CLI_VERBS, collisionFallback: 'operation-id', facts: false })
+      ).toEqual(implicit);
+      expect(JSON.stringify(implicit)).not.toContain('positionalFacts');
+    }
+  });
+
+  it('uses a configured verb list, longest first, at a word boundary', () => {
+    const ops = [op('frobWidget', '/w'), op('frobnicateWidget', '/w2'), op('searchWidgets', '/w3')];
+    const out = computeCliNaming(ops, { verbs: ['frob', 'frobnicate'] });
+    expect(out.map((c) => c?.command)).toEqual([
+      ['widget', 'frob'],
+      ['widget', 'frobnicate'],
+      // `search` is not configured: the leading lowercase word is still the verb.
+      ['widgets', 'search'],
+    ]);
+    // A configured list replaces the default: `reset` is no longer a known verb.
+    expect(computeCliNaming([op('resetaClock', '/c')], { verbs: ['get'] })[0]?.verb).toBe('reseta');
+    expect(computeCliNaming([op('resetaClock', '/c')])[0]?.verb).toBe('reseta');
+  });
+
+  it('a configured verb changes the split where the default would not', () => {
+    // The fallback takes the leading [a-z]+ run, so a verb containing digits is
+    // only recognised when configured: this case discriminates config from default.
+    const ops = [op('get2Widget', '/w')];
+    expect(computeCliNaming(ops, { verbs: ['get2'] })[0]).toMatchObject({ verb: 'get2', command: ['widget', 'get2'] });
+    const dflt = computeCliNaming(ops)[0];
+    expect(dflt?.verb).toBe('get');
+    expect(dflt?.command).not.toEqual(['widget', 'get2']);
+    // Longest configured verb wins over a shorter configured prefix.
+    expect(computeCliNaming([op('get2xWidget', '/w')], { verbs: ['get2', 'get2x'] })[0]?.verb).toBe('get2x');
+    expect(computeCliNaming([op('get2xWidget', '/w')], { verbs: ['get2'] })[0]?.verb).not.toBe('get2x');
+  });
+
+  it('rejects an invalid verb list', () => {
+    for (const verbs of [['Get'], [''], ['two words'], 'get' as unknown as string[]]) {
+      expect(() => computeCliNaming([op('getX', '/x')], { verbs })).toThrow(CliNamingError);
+    }
+    expect(() => computeCliNaming([op('getX', '/x')], { verbs: ['Get'] })).toThrow(/options\.verbs\[0\]/);
+  });
+
+  it("collisionFallback 'error' throws on any derived collision, in any input order", () => {
+    const ops = [op('getFoo', '/a'), op('getFOO', '/b')];
+    expect(computeCliNaming(ops).map((c) => c?.command)).toEqual([['get-foo', 'get'], ['foo', 'get']]);
+    for (const o of [ops, [...ops].reverse()]) {
+      expect(() => computeCliNaming(o, { collisionFallback: 'error' })).toThrow(CliNamingError);
+      expect(() => computeCliNaming(o, { collisionFallback: 'error' })).toThrow(/duplicate command 'foo get'/);
+    }
+    // ...including a derived name that equals an x-cli.command.
+    const withExplicit = [op('getFoo', '/a'), op('other', '/b', { vendorExtensions: { 'x-cli': { command: ['foo', 'get'] } } })];
+    expect(() => computeCliNaming(withExplicit, { collisionFallback: 'error' })).toThrow(/duplicate command 'foo get'/);
+    // No collision: identical to the default.
+    const clean = [op('getFoo', '/a'), op('getBar', '/b')];
+    expect(computeCliNaming(clean, { collisionFallback: 'error' })).toEqual(computeCliNaming(clean));
+  });
+
+  it('rejects an unknown collisionFallback', () => {
+    expect(() =>
+      computeCliNaming([op('getX', '/x')], { collisionFallback: 'first' as unknown as 'error' })
+    ).toThrow(/options\.collisionFallback/);
+    expect(() =>
+      computeCliNaming([op('getX', '/x')], { collisionFallback: null as unknown as 'error' })
+    ).toThrow(/options\.collisionFallback/);
+  });
+
+  it('x-cli.command takes precedence over the operationId-derived name', () => {
+    const out = computeCliNaming([op('getWidget', '/w', { vendorExtensions: { 'x-cli': { command: ['gizmo', 'show'] } } })]);
+    expect(out[0]).toMatchObject({ resource: 'gizmo', verb: 'show', command: ['gizmo', 'show'] });
+  });
+});
+
+describe('cli neutral facts (options.facts)', () => {
+  const multipart = {
+    paths: {
+      '/folders/{folderId}/uploads': {
+        post: {
+          operationId: 'createUpload',
+          parameters: [
+            { name: 'folderId', in: 'path', required: true, schema: { $ref: '#/components/schemas/FolderId' } },
+            { name: 'overwrite', in: 'query', schema: { type: 'boolean' } },
+          ],
+          requestBody: {
+            content: {
+              'multipart/form-data': {
+                schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' }, label: { type: ['string', 'null'] } } },
+              },
+            },
+          },
+          'x-cli': { positional: ['folderId', 'file', 'overwrite'] },
+        },
+      },
+    },
+    components: { schemas: { FolderId: { type: 'string' } } },
+  };
+
+  it('emits positional location and type and body content types for a multipart operation', () => {
+    const cli = extractMetadata(multipart, {}, 'h', undefined, { facts: true }).operations[0].cli;
+    expect(cli?.positional).toEqual(['folderId', 'file', 'overwrite']);
+    expect(cli?.positionalFacts).toEqual([
+      { name: 'folderId', in: 'path', types: ['string'] },
+      { name: 'file', in: 'body', types: ['string'] },
+      { name: 'overwrite', in: 'query', types: ['boolean'] },
+    ]);
+    expect(cli?.bodyContentTypes).toEqual(['multipart/form-data']);
+  });
+
+  it('emits no facts by default, so the cli shape is unchanged', () => {
+    const cli = extractMetadata(multipart, {}, 'h').operations[0].cli;
+    expect(Object.keys(cli ?? {}).sort()).toEqual(['aliases', 'audience', 'command', 'positional', 'resource', 'verb']);
+  });
+
+  it('reports multi-type and undeclared types, and an empty body list without a body', () => {
+    const s = {
+      paths: {
+        '/w/{id}': {
+          get: {
+            operationId: 'getW',
+            parameters: [{ name: 'id', in: 'path', required: true }],
+            'x-cli': { positional: ['id'] },
+          },
+        },
+      },
+    };
+    const cli = extractMetadata(s, {}, 'h', undefined, { facts: true }).operations[0].cli;
+    expect(cli?.positionalFacts).toEqual([{ name: 'id', in: 'path', types: [] }]);
+    expect(cli?.bodyContentTypes).toEqual([]);
+    const label = computeCliNaming(
+      [{ operationId: 'createX', method: 'post', path: '/x', pathParams: [], bodyFields: ['label'],
+        inputTypes: { 'body:label': ['string', 'null', 'string'] }, vendorExtensions: { 'x-cli': { positional: ['label'] } } }],
+      { facts: true }
+    )[0];
+    expect(label?.positionalFacts).toEqual([{ name: 'label', in: 'body', types: ['null', 'string'] }]);
+  });
+
+  it('visits each shared composition schema once (no exponential diamond traversal)', () => {
+    // S0 -> allOf [S1, S1] -> ... -> S30 -> Leaf: 2^30 paths, 31 distinct schemas.
+    let leafTypeReads = 0;
+    const schemas: Record<string, unknown> = {
+      Leaf: { get type() { leafTypeReads++; return 'integer'; } },
+    };
+    const depth = 30;
+    for (let i = 0; i < depth; i++) {
+      const next = i + 1 === depth ? 'Leaf' : `S${i + 1}`;
+      schemas[`S${i}`] = { allOf: [{ $ref: `#/components/schemas/${next}` }, { $ref: `#/components/schemas/${next}` }] };
+    }
+    const s = {
+      components: { schemas },
+      paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/S0' } }], 'x-cli': { positional: ['id'] } } } },
+    };
+    const cli = extractMetadata(s, schemas, 'h', undefined, { facts: true }).operations[0].cli;
+    expect(cli?.positionalFacts).toEqual([{ name: 'id', in: 'path', types: ['integer'] }]);
+    // Other metadata passes also read Leaf once; an exponential walk would read it 2^30 times.
+    expect(leafTypeReads).toBeLessThanOrEqual(4);
+  });
+
+  it('still throws on a cyclic $ref chain through shared composition', () => {
+    const schemas = { A: { allOf: [{ $ref: '#/components/schemas/B' }] }, B: { anyOf: [{ $ref: '#/components/schemas/A' }] } };
+    const s = { components: { schemas }, paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/A' } }] } } } };
+    expect(() => extractMetadata(s, schemas, 'h', undefined, { facts: true })).toThrow(/Cyclic \$ref chain/);
+  });
+
+  it('throws on cycles hidden by equivalent or interior pointers (parameter and body)', () => {
+    const variants: Record<string, unknown>[] = [
+      // Percent-encoded spelling of the same pointer.
+      { A: { $ref: '#/components/schemas/%41' } },
+      // Interior pointer back into the active schema.
+      { A: { allOf: [{ $ref: '#/components/schemas/A/allOf/0' }] } },
+    ];
+    for (const schemas of variants) {
+      const param = { components: { schemas }, paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/A' } }] } } } };
+      expect(() => extractMetadata(param, schemas, 'h', undefined, { facts: true })).toThrow(/Cyclic/);
+      const body = { components: { schemas }, paths: { '/w': { post: { operationId: 'postW', requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/A' } } } } } } } };
+      expect(() => extractMetadata(body, schemas, 'h', undefined, { facts: true })).toThrow(/Cyclic/);
+    }
+  });
+
+  it('throws on a dangling $ref in a parameter schema', () => {
+    const s = { paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/Nope' } }] } } } };
+    expect(() => extractMetadata(s, {}, 'h', undefined, { facts: true })).toThrow(/schema types of GET \/w\/\{id\} parameter id/);
+  });
+
+  it('does not resolve input schema types when facts is off (2.6.0 behaviour)', () => {
+    // Interior / non-component $refs in parameter and body-field schemas bundled
+    // fine under 2.6.0; type extraction must not newly reject them by default.
+    const interior = '#/components/schemas/X/properties/y';
+    const s = {
+      components: { schemas: { X: { type: 'object', properties: { y: { type: 'string' } } } } },
+      paths: {
+        '/w/{id}': {
+          post: {
+            operationId: 'postW',
+            parameters: [
+              { name: 'id', in: 'path', schema: { $ref: interior } },
+              { name: 'q', in: 'query', schema: { $ref: interior } },
+            ],
+            requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { f: { $ref: interior } } } } } },
+          },
+        },
+      },
+    };
+    const op = extractMetadata(s, (s.components.schemas as Record<string, unknown>), 'h').operations[0];
+    expect(op.cli).toBeDefined();
+    const withFacts = extractMetadata(s, s.components.schemas, 'h', undefined, { facts: true }).operations[0];
+    expect(withFacts.cli?.positionalFacts).toEqual([{ name: 'id', in: 'path', types: ['string'] }]);
+  });
+
+  const op1 = (parameters: unknown[], extra: Record<string, unknown> = {}, schemas: Record<string, unknown> = {}) => ({
+    components: { schemas },
+    paths: { '/w/{id}': { post: { operationId: 'postW', parameters, ...extra } } },
+  });
+
+  it('resolves interior component pointers and still throws on dangling ones', () => {
+    const schemas = { X: { type: 'object', properties: { y: { type: 'integer' } } } };
+    const ok = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/X/properties/y' } }], {}, schemas);
+    expect(extractMetadata(ok, schemas, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts)
+      .toEqual([{ name: 'id', in: 'path', types: ['integer'] }]);
+    const bad = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/X/properties/nope' } }], {}, schemas);
+    expect(() => extractMetadata(bad, schemas, 'h', undefined, { facts: true })).toThrow(/does not resolve/);
+  });
+
+  it('percent-decodes the whole fragment before splitting pointer tokens', () => {
+    const schemas = { X: { type: 'object', properties: { y: { type: 'integer' } } } };
+    const ok = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/X%2Fproperties%2Fy' } }], {}, schemas);
+    expect(extractMetadata(ok, schemas, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts)
+      .toEqual([{ name: 'id', in: 'path', types: ['integer'] }]);
+  });
+
+  it('accepts boolean schema targets like inline boolean schemas, but rejects scalar targets', () => {
+    const schemas: Record<string, unknown> = { AnyValue: true, Bad: 42 };
+    const ok = op1(
+      [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/AnyValue' } }],
+      { requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { f: { $ref: '#/components/schemas/AnyValue' } } } } } } },
+      schemas
+    );
+    expect(extractMetadata(ok, schemas, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts)
+      .toEqual([{ name: 'id', in: 'path', types: [] }]);
+    const bad = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/Bad' } }], {}, schemas);
+    expect(() => extractMetadata(bad, schemas, 'h', undefined, { facts: true })).toThrow(/does not resolve/);
+  });
+
+  it('collects types through allOf/oneOf/anyOf in parameters and body fields, and throws on cycles', () => {
+    const schemas = { Scalar: { type: 'string' }, Num: { type: 'integer' }, A: { allOf: [{ $ref: '#/components/schemas/B' }] }, B: { $ref: '#/components/schemas/A' } };
+    const s = op1(
+      [
+        { name: 'id', in: 'path', schema: { allOf: [{ $ref: '#/components/schemas/Scalar' }] } },
+        { name: 'q', in: 'query', schema: { oneOf: [{ $ref: '#/components/schemas/Num' }, { anyOf: [{ type: 'null' }] }] } },
+      ],
+      {
+        requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { f: { allOf: [{ $ref: '#/components/schemas/Scalar' }] } } } } } },
+        'x-cli': { positional: ['id', 'q', 'f'] },
+      },
+      schemas
+    );
+    expect(extractMetadata(s, schemas, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts).toEqual([
+      { name: 'id', in: 'path', types: ['string'] },
+      { name: 'q', in: 'query', types: ['integer', 'null'] },
+      { name: 'f', in: 'body', types: ['string'] },
+    ]);
+    const cyc = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/A' } }], {}, schemas);
+    expect(() => extractMetadata(cyc, schemas, 'h', undefined, { facts: true })).toThrow(/Cyclic/);
+  });
+
+  it('reads content-based parameter schemas and rejects a multi-entry content map', () => {
+    const s = op1(
+      [
+        { name: 'id', in: 'path', schema: { type: 'string' } },
+        { name: 'filter', in: 'query', content: { 'application/json': { schema: { type: 'object' } } } },
+      ],
+      { 'x-cli': { positional: ['id', 'filter'] } }
+    );
+    expect(extractMetadata(s, {}, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts?.[1])
+      .toEqual({ name: 'filter', in: 'query', types: ['object'] });
+    const bad = op1([{ name: 'id', in: 'path', content: { 'a/b': { schema: { type: 'string' } }, 'c/d': {} } }]);
+    expect(() => extractMetadata(bad, {}, 'h', undefined, { facts: true })).toThrow(/exactly one media type/);
+  });
+
+  it('throws on an explicit positional shared by several input locations', () => {
+    const base = { operationId: 'createX', method: 'post', path: '/x', pathParams: [] as string[] };
+    for (const [q, b] of [[['n'], ['n']]] as const) {
+      expect(() =>
+        computeCliNaming([{ ...base, queryParams: [...q], bodyFields: [...b], vendorExtensions: { 'x-cli': { positional: ['n'] } } }], { facts: true })
+      ).toThrow(/positional\/0: .*'n'.*ambiguous: it matches query, body/);
+    }
+    expect(() =>
+      computeCliNaming([{ ...base, path: '/x/{n}', pathParams: ['n'], queryParams: ['n'], vendorExtensions: { 'x-cli': { positional: ['n'] } } }], { facts: true })
+    ).toThrow(/ambiguous: it matches path, query/);
+    // A derived (path-template) positional keeps its path location.
+    const derived = computeCliNaming([{ ...base, operationId: 'getX', method: 'get', path: '/x/{n}', pathParams: ['n'], queryParams: ['n'] }], { facts: true })[0];
+    expect(derived?.positionalFacts).toEqual([{ name: 'n', in: 'path', types: [] }]);
+  });
+
+  it('rejects a non-boolean facts option', () => {
+    for (const facts of ['false', 1, null]) {
+      expect(() => computeCliNaming([], { facts } as never)).toThrow(/options\.facts: expected a boolean/);
+    }
   });
 });

@@ -22,7 +22,7 @@ import type {
   DeprecatedEnumMemberEntry,
   SemanticProviderEntry,
 } from './types.js';
-import { computeCliNaming } from './cli-naming.js';
+import { computeCliNaming, type CliNamingOptions } from './cli-naming.js';
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'] as const;
 
@@ -33,17 +33,26 @@ export function extractMetadata(
   spec: Record<string, unknown>,
   schemas: Record<string, unknown>,
   specHash: string,
-  sourceFileByOp?: Map<string, string>
+  sourceFileByOp?: Map<string, string>,
+  cliNaming?: CliNamingOptions
 ): SpecMetadata {
   const semanticKeys = extractSemanticKeys(schemas);
   const unions = extractUnions(schemas);
   const arrays = extractArraySchemas(schemas);
-  const { eventuallyConsistentOps, operations, bodyFields } = extractOperations(
+  const { eventuallyConsistentOps, operations, bodyFields, inputTypes } = extractOperations(
     spec,
-    sourceFileByOp
+    sourceFileByOp,
+    !!cliNaming?.facts
   );
   const cliByOp = computeCliNaming(
-    operations.map((op, i) => ({ ...op, queryParams: op.queryParams.map((q) => q.name), bodyFields: bodyFields[i] }))
+    operations.map((op, i) => ({
+      ...op,
+      queryParams: op.queryParams.map((q) => q.name),
+      bodyFields: bodyFields[i],
+      inputTypes: inputTypes[i],
+      bodyContentTypes: op.requestBodyContentTypes,
+    })),
+    cliNaming
   );
   operations.forEach((op, i) => {
     op.cli = cliByOp[i];
@@ -372,19 +381,24 @@ function extractSemanticProviders(
 
 function extractOperations(
   spec: Record<string, unknown>,
-  sourceFileByOp?: Map<string, string>
+  sourceFileByOp?: Map<string, string>,
+  /** Resolve declared input schema types (only needed for `cliNaming.facts`). */
+  collectTypes = false
 ): {
   eventuallyConsistentOps: EventuallyConsistentOp[];
   operations: OperationSummary[];
   /** Per operation (same index): top-level request body property names. */
   bodyFields: string[][];
+  /** Per operation (same index): declared schema types per input, keyed `<in>:<name>`. */
+  inputTypes: Record<string, string[]>[];
 } {
   const eventuallyConsistentOps: EventuallyConsistentOp[] = [];
   const operations: OperationSummary[] = [];
   const bodyFields: string[][] = [];
+  const inputTypes: Record<string, string[]>[] = [];
 
   const paths = spec['paths'] as Record<string, unknown> | undefined;
-  if (!paths) return { eventuallyConsistentOps, operations, bodyFields };
+  if (!paths) return { eventuallyConsistentOps, operations, bodyFields, inputTypes };
 
   const componentSchemas = (
     (spec['components'] as Record<string, unknown> | undefined)?.['schemas'] as
@@ -442,6 +456,7 @@ function extractOperations(
         merged.set(`${String(p['in'])}\0${String(p['name'])}`, p);
       }
       const rawParams = [...merged.values()];
+      const opInputTypes: Record<string, string[]> = {};
       const pathParams: string[] = [];
       const queryParams: OperationQueryParam[] = [];
       for (const p of rawParams) {
@@ -450,6 +465,12 @@ function extractOperations(
         if (!pName) continue;
         if (pIn === 'path') pathParams.push(pName);
         else if (pIn === 'query') queryParams.push({ name: pName, required: !!p['required'] });
+        else continue;
+        if (collectTypes) opInputTypes[`${pIn}:${pName}`] = schemaTypes(
+          parameterSchema(p, `${method.toUpperCase()} ${pathStr} parameter ${pName}`),
+          componentSchemas,
+          `${method.toUpperCase()} ${pathStr} parameter ${pName}`
+        );
       }
 
       const hasRequestBody = !!op['requestBody'];
@@ -460,7 +481,7 @@ function extractOperations(
       let optionalTenantIdsInBody = false;
       const requestBodyContentTypes: string[] = [];
       let requestBodySchemaRef: string | undefined;
-      const opBodyFields = new Set<string>();
+      const opBodyFields = new Map<string, Set<string>>();
 
       if (hasRequestBody) {
         // Resolve `requestBody` itself if it points at
@@ -501,7 +522,7 @@ function extractOperations(
             const schema = resolveSchemaRef(rawSchema, componentSchemas, `${method.toUpperCase()} ${pathStr} requestBody`);
             // Pass the raw schema: an OpenAPI 3.1 `$ref` may carry sibling
             // keywords (e.g. `properties`) that also contribute fields.
-            collectBodyFields(rawSchema, componentSchemas, opBodyFields, new Set());
+            collectBodyFields(rawSchema, componentSchemas, opBodyFields, new Set(), collectTypes);
 
             const variants = (schema['oneOf'] || schema['anyOf']) as
               | Record<string, unknown>[]
@@ -596,7 +617,9 @@ function extractOperations(
 
       const sourceFile = sourceFileByOp?.get(`${method} ${pathStr}`) ?? '';
 
-      bodyFields.push([...opBodyFields].sort());
+      bodyFields.push([...opBodyFields.keys()].sort());
+      for (const [name, types] of opBodyFields) opInputTypes[`body:${name}`] = [...types].sort();
+      inputTypes.push(opInputTypes);
       operations.push({
         operationId,
         path: pathStr,
@@ -633,7 +656,7 @@ function extractOperations(
     }
   }
 
-  return { eventuallyConsistentOps, operations, bodyFields };
+  return { eventuallyConsistentOps, operations, bodyFields, inputTypes };
 }
 
 /**
@@ -875,28 +898,147 @@ function conjunctiveUnions(
   return out;
 }
 
-/** Top-level property names of a body schema, through $ref/allOf/oneOf/anyOf. */
+/**
+ * Resolve a schema `$ref` for input-type/body-field collection: a named
+ * component (`#/components/schemas/<name>`) or a pointer into one
+ * (`#/components/schemas/<name>/properties/id`, as left in place by
+ * `allowComponentInteriorRefs`). The fragment is percent-decoded, then
+ * RFC 6901-unescaped. Boolean schema targets resolve to `{}`; any other,
+ * dangling or non-object target throws, as does a cyclic chain.
+ */
+function followSchemaPointer(
+  ref: string,
+  chain: string[],
+  componentSchemas: Record<string, unknown>,
+  flag: string
+): Record<string, unknown> {
+  if (chain.includes(ref)) {
+    throw new Error(`Cyclic $ref chain while computing ${flag}: ${[...chain, ref].join(' -> ')}`);
+  }
+  const fail = (): never => {
+    throw new Error(
+      `$ref ${ref} does not resolve to a component schema (or a schema inside one) while ` +
+        `computing ${flag} (chain: ${[...chain, ref].join(' -> ')})`
+    );
+  };
+  if (!ref.startsWith(SCHEMA_REF_PREFIX)) fail();
+  // RFC 6901 §6: percent-decode the URI fragment first, then split into tokens and unescape ~1/~0.
+  let pointer: string;
+  try {
+    pointer = decodeURIComponent(ref.slice(SCHEMA_REF_PREFIX.length));
+  } catch {
+    throw new Error(`Malformed percent-encoding in $ref '${ref}'`);
+  }
+  let node: unknown = componentSchemas;
+  for (const raw of pointer.split('/')) {
+    const tok = raw.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (!node || typeof node !== 'object' || !Object.prototype.hasOwnProperty.call(node, tok)) fail();
+    node = (node as Record<string, unknown>)[tok];
+  }
+  // OpenAPI 3.1 boolean schemas (`true`/`false`) are valid targets; they carry no types or fields.
+  if (typeof node === 'boolean') return {};
+  if (!node || typeof node !== 'object' || Array.isArray(node)) fail();
+  return node as Record<string, unknown>;
+}
+
+/**
+ * Declared `type` values of a schema, through its `$ref` chain and every
+ * `allOf`/`oneOf`/`anyOf` member (throws on cyclic or dangling refs).
+ */
+function schemaTypes(
+  start: Record<string, unknown> | undefined,
+  componentSchemas: Record<string, unknown>,
+  where: string
+): string[] {
+  const types = new Set<string>();
+  // Shared composition members (diamonds) are visited once: only the union of
+  // types matters, and re-walking them is exponential in nesting depth. Cycles
+  // are tracked by object identity on the active path, so equivalent pointer
+  // spellings (`%41` vs `A`) or interior pointers back into an active schema
+  // still throw instead of being short-circuited as already seen.
+  const done = new Set<object>();
+  const active = new Set<object>();
+  const visit = (node: unknown, chain: string[]): void => {
+    if (!node || typeof node !== 'object') return;
+    if (active.has(node)) {
+      throw new Error(`Cyclic schema reference while computing schema types of ${where}: ${chain.join(' -> ')}`);
+    }
+    if (done.has(node)) return;
+    active.add(node);
+    const n = node as Record<string, unknown>;
+    const t = n['type'];
+    if (typeof t === 'string') types.add(t);
+    else if (Array.isArray(t)) for (const x of t) if (typeof x === 'string') types.add(x);
+    const ref = n['$ref'];
+    if (typeof ref === 'string') {
+      visit(followSchemaPointer(ref, chain, componentSchemas, `schema types of ${where}`), [...chain, ref]);
+    }
+    for (const key of ['allOf', 'oneOf', 'anyOf']) {
+      const list = n[key];
+      if (Array.isArray(list)) for (const m of list) visit(m, chain);
+    }
+    active.delete(node);
+    done.add(node);
+  };
+  visit(start, []);
+  return [...types].sort();
+}
+
+/**
+ * The schema of a parameter: its `schema`, or the schema of its single
+ * `content` media type. A `content` map without exactly one entry throws.
+ */
+function parameterSchema(p: Record<string, unknown>, where: string): Record<string, unknown> | undefined {
+  const content = p['content'];
+  if (content === undefined) return p['schema'] as Record<string, unknown> | undefined;
+  const entries = content && typeof content === 'object' ? Object.values(content as Record<string, unknown>) : [];
+  if (entries.length !== 1) {
+    throw new Error(`${where}: parameter content must have exactly one media type (got ${entries.length})`);
+  }
+  const media = entries[0];
+  return media && typeof media === 'object'
+    ? ((media as Record<string, unknown>)['schema'] as Record<string, unknown> | undefined)
+    : undefined;
+}
+
+/** Top-level properties (name → declared types) of a body schema, through $ref/allOf/oneOf/anyOf. */
 function collectBodyFields(
   schema: Record<string, unknown> | undefined,
   componentSchemas: Record<string, unknown>,
-  out: Set<string>,
-  visiting: Set<Record<string, unknown>>
+  out: Map<string, Set<string>>,
+  visiting: Set<Record<string, unknown>>,
+  collectTypes: boolean,
+  active: Set<Record<string, unknown>> = new Set()
 ): void {
-  if (!schema || typeof schema !== 'object' || visiting.has(schema)) return;
+  if (!schema || typeof schema !== 'object') return;
+  if (active.has(schema)) {
+    throw new Error('Cyclic schema reference ($ref/allOf/oneOf/anyOf) while computing body fields');
+  }
+  if (visiting.has(schema)) return;
   visiting.add(schema);
+  active.add(schema);
   const ref = schema['$ref'];
   if (typeof ref === 'string') {
     // Follow the reference AND keep collecting this node's siblings below.
-    collectBodyFields(followSchemaRef(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting);
+    collectBodyFields(followSchemaPointer(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting, collectTypes, active);
   }
   const props = schema['properties'];
-  if (props && typeof props === 'object') for (const k of Object.keys(props)) out.add(k);
+  if (props && typeof props === 'object') {
+    for (const [k, v] of Object.entries(props as Record<string, unknown>)) {
+      const types = out.get(k) ?? new Set<string>();
+      if (collectTypes && v && typeof v === 'object') {
+        for (const t of schemaTypes(v as Record<string, unknown>, componentSchemas, `body field ${k}`)) types.add(t);
+      }
+      out.set(k, types);
+    }
+  }
   for (const key of ['allOf', 'oneOf', 'anyOf']) {
     const list = schema[key];
     if (Array.isArray(list)) {
-      for (const s of list) collectBodyFields(s as Record<string, unknown>, componentSchemas, out, visiting);
+      for (const s of list) collectBodyFields(s as Record<string, unknown>, componentSchemas, out, visiting, collectTypes, active);
     }
   }
+  active.delete(schema);
 }
 
 /**

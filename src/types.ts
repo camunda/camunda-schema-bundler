@@ -1,4 +1,4 @@
-import type { OperationCli } from './cli-naming.js';
+import type { CliNamingOptions, OperationCli } from './cli-naming.js';
 /**
  * Type definitions for the Camunda Schema Bundler.
  */
@@ -66,6 +66,9 @@ export interface FetchAndBundleOptions {
   /** If true, allow ambiguous inline schemas that match multiple component schemas. */
   allowAmbiguousInlines?: boolean;
 
+  /** Options for the per-operation `cli` naming. See `BundleOptions.cliNaming`. */
+  cliNaming?: CliNamingOptions;
+
   /** If true and spec already exists locally, skip fetching. */
   skipFetchIfExists?: boolean;
 }
@@ -73,6 +76,12 @@ export interface FetchAndBundleOptions {
 export interface BundleOptions {
   /** Path to the upstream spec directory containing multi-file YAML. */
   specDir: string;
+
+  /**
+   * Options for the per-operation `cli` naming (verb list, collision
+   * fallback, neutral facts). Defaults reproduce the documented rule.
+   */
+  cliNaming?: CliNamingOptions;
 
   /** Entry YAML file name (default: "rest-api.yaml"). */
   entryFile?: string;
