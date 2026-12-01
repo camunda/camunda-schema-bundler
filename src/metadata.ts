@@ -951,8 +951,13 @@ function schemaTypes(
   where: string
 ): string[] {
   const types = new Set<string>();
+  // Shared composition members (diamonds) are visited once: only the union of
+  // types matters, and re-walking them is exponential in nesting depth. Cycles
+  // are still caught by the $ref chain check before a node is (re)entered.
+  const seen = new Set<object>();
   const visit = (node: unknown, chain: string[]): void => {
-    if (!node || typeof node !== 'object') return;
+    if (!node || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
     const n = node as Record<string, unknown>;
     const t = n['type'];
     if (typeof t === 'string') types.add(t);

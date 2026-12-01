@@ -395,6 +395,33 @@ describe('cli neutral facts (options.facts)', () => {
     expect(label?.positionalFacts).toEqual([{ name: 'label', in: 'body', types: ['null', 'string'] }]);
   });
 
+  it('visits each shared composition schema once (no exponential diamond traversal)', () => {
+    // S0 -> allOf [S1, S1] -> ... -> S30 -> Leaf: 2^30 paths, 31 distinct schemas.
+    let leafTypeReads = 0;
+    const schemas: Record<string, unknown> = {
+      Leaf: { get type() { leafTypeReads++; return 'integer'; } },
+    };
+    const depth = 30;
+    for (let i = 0; i < depth; i++) {
+      const next = i + 1 === depth ? 'Leaf' : `S${i + 1}`;
+      schemas[`S${i}`] = { allOf: [{ $ref: `#/components/schemas/${next}` }, { $ref: `#/components/schemas/${next}` }] };
+    }
+    const s = {
+      components: { schemas },
+      paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/S0' } }], 'x-cli': { positional: ['id'] } } } },
+    };
+    const cli = extractMetadata(s, schemas, 'h', undefined, { facts: true }).operations[0].cli;
+    expect(cli?.positionalFacts).toEqual([{ name: 'id', in: 'path', types: ['integer'] }]);
+    // Other metadata passes also read Leaf once; an exponential walk would read it 2^30 times.
+    expect(leafTypeReads).toBeLessThanOrEqual(4);
+  });
+
+  it('still throws on a cyclic $ref chain through shared composition', () => {
+    const schemas = { A: { allOf: [{ $ref: '#/components/schemas/B' }] }, B: { anyOf: [{ $ref: '#/components/schemas/A' }] } };
+    const s = { components: { schemas }, paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/A' } }] } } } };
+    expect(() => extractMetadata(s, schemas, 'h', undefined, { facts: true })).toThrow(/Cyclic \$ref chain/);
+  });
+
   it('throws on a dangling $ref in a parameter schema', () => {
     const s = { paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/Nope' } }] } } } };
     expect(() => extractMetadata(s, {}, 'h', undefined, { facts: true })).toThrow(/schema types of GET \/w\/\{id\} parameter id/);
