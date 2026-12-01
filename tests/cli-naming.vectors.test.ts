@@ -121,6 +121,52 @@ describe('extractMetadata emits cli', () => {
     expect(() => extractMetadata(s(['typo']), {}, 'h')).toThrow(/'typo' of createThing is not a path parameter/);
   });
 
+  it('resolves encoded and aliased parameter $refs to the terminal Parameter Object, throwing on cycles', () => {
+    const spec = (params: Record<string, unknown>) => ({
+      paths: {
+        '/t/{id}': {
+          get: { operationId: 'getT', parameters: [{ $ref: '#/components/parameters/Id%2EParam' }], 'x-cli': { positional: ['id'] } },
+        },
+      },
+      components: { parameters: params },
+    });
+    const terminal = { name: 'id', in: 'path', required: true };
+    expect(extractMetadata(spec({ 'Id.Param': terminal }), {}, 'h').operations[0].cli?.positional).toEqual(['id']);
+    const aliased = spec({ 'Id.Param': { $ref: '#/components/parameters/A~1B' }, 'A/B': terminal });
+    expect(extractMetadata(aliased, {}, 'h').operations[0].pathParams).toEqual(['id']);
+    const cyclic = spec({ 'Id.Param': { $ref: '#/components/parameters/X' }, X: { $ref: '#/components/parameters/Id%2EParam' } });
+    expect(() => extractMetadata(cyclic, {}, 'h')).toThrow(/Cyclic parameter \$ref chain in GET \/t\/\{id\}/);
+    const dangling = spec({ 'Id.Param': { $ref: '#/components/parameters/Nope' } });
+    expect(() => extractMetadata(dangling, {}, 'h')).toThrow(/Unresolved parameter \$ref/);
+  });
+
+  it('collects body fields through encoded schema $refs and keeps $ref siblings', () => {
+    const s = (schema: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+      paths: {
+        '/things': {
+          post: {
+            operationId: 'createThing',
+            requestBody: { content: { 'application/json': { schema } } },
+            'x-cli': { positional: ['name', 'base'] },
+          },
+        },
+      },
+      components: { schemas: { 'Base.Name': { properties: { base: {} } }, 'Org/Base': { properties: { base: {} } }, ...extra } },
+    });
+    const pos = (schema: Record<string, unknown>, extra?: Record<string, unknown>) =>
+      extractMetadata(s(schema, extra), {}, 'h').operations[0].cli?.positional;
+    // OpenAPI 3.1 top-level $ref with sibling properties
+    expect(pos({ $ref: '#/components/schemas/Base%2EName', properties: { name: {} } })).toEqual(['name', 'base']);
+    // JSON Pointer escape
+    expect(pos({ $ref: '#/components/schemas/Org~1Base', properties: { name: {} } })).toEqual(['name', 'base']);
+    // nested $ref with siblings inside a composition
+    expect(pos({ allOf: [{ $ref: '#/components/schemas/Base%2EName', properties: { name: {} } }] })).toEqual(['name', 'base']);
+    expect(
+      pos({ $ref: '#/components/schemas/C' }, { C: { allOf: [{ $ref: '#/components/schemas/Org~1Base' }, { properties: { name: {} } }] } })
+    ).toEqual(['name', 'base']);
+    expect(() => pos({ $ref: '#/components/schemas/Missing' })).toThrow(/does not resolve to a component schema/);
+  });
+
   it('fails the bundle on an unresolvable collision', () => {
     const bad = {
       paths: {

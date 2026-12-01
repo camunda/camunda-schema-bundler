@@ -438,13 +438,7 @@ function extractOperations(
           // which deliberately leaves such refs in place: nothing to inspect.
           continue;
         }
-        const p = resolveComponentRef(raw, componentParameters);
-        if (!p) {
-          throw new Error(
-            `Unresolved parameter $ref '${String(raw?.['$ref'])}' in ${method.toUpperCase()} ${pathStr}: ` +
-              `expected a resolvable #/components/parameters/<name> entry`
-          );
-        }
+        const p = resolveParameterRefChain(raw, componentParameters, `${method.toUpperCase()} ${pathStr}`);
         merged.set(`${String(p['in'])}\0${String(p['name'])}`, p);
       }
       const rawParams = [...merged.values()];
@@ -500,8 +494,10 @@ function extractOperations(
             if (!rawSchema) continue;
 
             // Resolve top-level $ref to get the actual schema (e.g. { $ref: '...Instruction' } → the Instruction schema)
-            const schema = resolveSchemaRef(rawSchema, componentSchemas) ?? rawSchema;
-            collectBodyFields(schema, componentSchemas, opBodyFields, new Set());
+            const schema = resolveSchemaRef(rawSchema, componentSchemas, `${method.toUpperCase()} ${pathStr} requestBody`);
+            // Pass the raw schema: an OpenAPI 3.1 `$ref` may carry sibling
+            // keywords (e.g. `properties`) that also contribute fields.
+            collectBodyFields(rawSchema, componentSchemas, opBodyFields, new Set());
 
             const variants = (schema['oneOf'] || schema['anyOf']) as
               | Record<string, unknown>[]
@@ -727,10 +723,52 @@ const SCHEMA_REF_PREFIX = '#/components/schemas/';
  * Returns undefined for anything else (other buckets, interior pointers).
  */
 function decodeSchemaRefName(ref: string): string | undefined {
-  if (!ref.startsWith(SCHEMA_REF_PREFIX)) return undefined;
-  const decoded = decodeURIComponent(ref.slice(SCHEMA_REF_PREFIX.length));
+  return decodeComponentRefName(ref, SCHEMA_REF_PREFIX);
+}
+
+/** Decode `<prefix><name>` per RFC 6901 §6 (see decodeSchemaRefName). */
+function decodeComponentRefName(ref: string, prefix: string): string | undefined {
+  if (!ref.startsWith(prefix)) return undefined;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(ref.slice(prefix.length));
+  } catch {
+    throw new Error(`Malformed percent-encoding in $ref '${ref}'`);
+  }
   if (decoded.includes('/')) return undefined;
   return decoded.replace(/~1/g, '/').replace(/~0/g, '~');
+}
+
+const PARAMETER_REF_PREFIX = '#/components/parameters/';
+
+/**
+ * Resolve a Parameter Object that may be a (chain of) `#/components/parameters/`
+ * `$ref`s to its terminal Parameter Object. Names are decoded per RFC 6901;
+ * an unresolvable target or a cyclic chain throws.
+ */
+function resolveParameterRefChain(
+  raw: Record<string, unknown> | undefined,
+  componentParameters: Record<string, unknown>,
+  where: string
+): Record<string, unknown> {
+  const chain: string[] = [];
+  let node = raw;
+  while (node && typeof node === 'object' && typeof node['$ref'] === 'string') {
+    const ref = node['$ref'] as string;
+    if (chain.includes(ref)) {
+      throw new Error(`Cyclic parameter $ref chain in ${where}: ${[...chain, ref].join(' -> ')}`);
+    }
+    chain.push(ref);
+    const name = decodeComponentRefName(ref, PARAMETER_REF_PREFIX);
+    node = name !== undefined ? (componentParameters[name] as Record<string, unknown> | undefined) : undefined;
+  }
+  if (!node || typeof node !== 'object') {
+    throw new Error(
+      `Unresolved parameter $ref '${chain.join(' -> ') || String(raw)}' in ${where}: ` +
+        `expected a resolvable #/components/parameters/<name> entry`
+    );
+  }
+  return node;
 }
 
 /**
@@ -807,10 +845,10 @@ function collectBodyFields(
 ): void {
   if (!schema || typeof schema !== 'object' || visiting.has(schema)) return;
   visiting.add(schema);
-  const resolved = resolveSchemaRef(schema, componentSchemas);
-  if (resolved && resolved !== schema) {
-    collectBodyFields(resolved, componentSchemas, out, visiting);
-    return;
+  const ref = schema['$ref'];
+  if (typeof ref === 'string') {
+    // Follow the reference AND keep collecting this node's siblings below.
+    collectBodyFields(followSchemaRef(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting);
   }
   const props = schema['properties'];
   if (props && typeof props === 'object') for (const k of Object.keys(props)) out.add(k);
@@ -822,15 +860,18 @@ function collectBodyFields(
   }
 }
 
-/** Resolve a single $ref to a component schema, or return the schema itself. */
+/**
+ * Resolve a schema's top-level `$ref` (one hop, RFC 6901-decoded) to its
+ * component schema, or return the schema itself when it has no `$ref`.
+ * Throws on an unresolvable reference.
+ */
 function resolveSchemaRef(
   schema: Record<string, unknown>,
-  componentSchemas: Record<string, unknown>
-): Record<string, unknown> | undefined {
-  if (schema['$ref'] && typeof schema['$ref'] === 'string') {
-    const name = (schema['$ref'] as string).split('/').pop()!;
-    return componentSchemas[name] as Record<string, unknown> | undefined;
-  }
+  componentSchemas: Record<string, unknown>,
+  where: string
+): Record<string, unknown> {
+  const ref = schema['$ref'];
+  if (typeof ref === 'string') return followSchemaRef(ref, [], componentSchemas, where);
   return schema;
 }
 
