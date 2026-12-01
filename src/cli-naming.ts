@@ -316,7 +316,7 @@ export function computeCliNaming(
   options: CliNamingOptions = {}
 ): (OperationCli | null)[] {
   const verbs = options.verbs === undefined ? CLI_VERBS : sortVerbs(options.verbs);
-  const fallbackMode = options.collisionFallback ?? 'operation-id';
+  const fallbackMode = options.collisionFallback === undefined ? 'operation-id' : options.collisionFallback;
   if (fallbackMode !== 'operation-id' && fallbackMode !== 'error') {
     throw new CliNamingError(
       `options.collisionFallback: expected 'operation-id' or 'error', got ${JSON.stringify(fallbackMode)}`

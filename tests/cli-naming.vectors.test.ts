@@ -308,6 +308,9 @@ describe('cli naming options', () => {
     expect(() =>
       computeCliNaming([op('getX', '/x')], { collisionFallback: 'first' as unknown as 'error' })
     ).toThrow(/options\.collisionFallback/);
+    expect(() =>
+      computeCliNaming([op('getX', '/x')], { collisionFallback: null as unknown as 'error' })
+    ).toThrow(/options\.collisionFallback/);
   });
 
   it('x-cli.command takes precedence over the operationId-derived name', () => {
@@ -420,6 +423,26 @@ describe('cli neutral facts (options.facts)', () => {
     expect(extractMetadata(ok, schemas, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts)
       .toEqual([{ name: 'id', in: 'path', types: ['integer'] }]);
     const bad = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/X/properties/nope' } }], {}, schemas);
+    expect(() => extractMetadata(bad, schemas, 'h', undefined, { facts: true })).toThrow(/does not resolve/);
+  });
+
+  it('percent-decodes the whole fragment before splitting pointer tokens', () => {
+    const schemas = { X: { type: 'object', properties: { y: { type: 'integer' } } } };
+    const ok = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/X%2Fproperties%2Fy' } }], {}, schemas);
+    expect(extractMetadata(ok, schemas, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts)
+      .toEqual([{ name: 'id', in: 'path', types: ['integer'] }]);
+  });
+
+  it('accepts boolean schema targets like inline boolean schemas, but rejects scalar targets', () => {
+    const schemas: Record<string, unknown> = { AnyValue: true, Bad: 42 };
+    const ok = op1(
+      [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/AnyValue' } }],
+      { requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { f: { $ref: '#/components/schemas/AnyValue' } } } } } } },
+      schemas
+    );
+    expect(extractMetadata(ok, schemas, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts)
+      .toEqual([{ name: 'id', in: 'path', types: [] }]);
+    const bad = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/Bad' } }], {}, schemas);
     expect(() => extractMetadata(bad, schemas, 'h', undefined, { facts: true })).toThrow(/does not resolve/);
   });
 

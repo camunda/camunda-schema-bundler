@@ -902,7 +902,8 @@ function conjunctiveUnions(
  * Resolve a schema `$ref` for input-type/body-field collection: a named
  * component (`#/components/schemas/<name>`) or a pointer into one
  * (`#/components/schemas/<name>/properties/id`, as left in place by
- * `allowComponentInteriorRefs`). Tokens are RFC 6901-decoded. Any other,
+ * `allowComponentInteriorRefs`). The fragment is percent-decoded, then
+ * RFC 6901-unescaped. Boolean schema targets resolve to `{}`; any other,
  * dangling or non-object target throws, as does a cyclic chain.
  */
 function followSchemaPointer(
@@ -921,18 +922,21 @@ function followSchemaPointer(
     );
   };
   if (!ref.startsWith(SCHEMA_REF_PREFIX)) fail();
+  // RFC 6901 §6: percent-decode the URI fragment first, then split into tokens and unescape ~1/~0.
+  let pointer: string;
+  try {
+    pointer = decodeURIComponent(ref.slice(SCHEMA_REF_PREFIX.length));
+  } catch {
+    throw new Error(`Malformed percent-encoding in $ref '${ref}'`);
+  }
   let node: unknown = componentSchemas;
-  for (const raw of ref.slice(SCHEMA_REF_PREFIX.length).split('/')) {
-    let tok: string;
-    try {
-      tok = decodeURIComponent(raw);
-    } catch {
-      throw new Error(`Malformed percent-encoding in $ref '${ref}'`);
-    }
-    tok = tok.replace(/~1/g, '/').replace(/~0/g, '~');
+  for (const raw of pointer.split('/')) {
+    const tok = raw.replace(/~1/g, '/').replace(/~0/g, '~');
     if (!node || typeof node !== 'object' || !Object.prototype.hasOwnProperty.call(node, tok)) fail();
     node = (node as Record<string, unknown>)[tok];
   }
+  // OpenAPI 3.1 boolean schemas (`true`/`false`) are valid targets; they carry no types or fields.
+  if (typeof node === 'boolean') return {};
   if (!node || typeof node !== 'object' || Array.isArray(node)) fail();
   return node as Record<string, unknown>;
 }
