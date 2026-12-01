@@ -838,6 +838,79 @@
         }
       ],
       "error": "omits path parameter 'b'"
+    },
+    {
+      "name": "explicit command path is a prefix of another",
+      "description": "feature would be both a leaf command and a group: fail.",
+      "operations": [
+        {
+          "operationId": "a",
+          "method": "post",
+          "path": "/a",
+          "pathParams": [],
+          "vendorExtensions": {
+            "x-cli": {
+              "command": [
+                "feature"
+              ]
+            }
+          }
+        },
+        {
+          "operationId": "b",
+          "method": "post",
+          "path": "/b",
+          "pathParams": [],
+          "vendorExtensions": {
+            "x-cli": {
+              "command": [
+                "feature",
+                "task"
+              ]
+            }
+          }
+        }
+      ],
+      "error": "one is a prefix of the other"
+    },
+    {
+      "name": "explicit alias is a prefix of another command",
+      "operations": [
+        {
+          "operationId": "a",
+          "method": "post",
+          "path": "/a",
+          "pathParams": [],
+          "vendorExtensions": {
+            "x-cli": {
+              "command": [
+                "thing",
+                "run"
+              ],
+              "aliases": [
+                [
+                  "feature"
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "operationId": "b",
+          "method": "post",
+          "path": "/b",
+          "pathParams": [],
+          "vendorExtensions": {
+            "x-cli": {
+              "command": [
+                "feature",
+                "task"
+              ]
+            }
+          }
+        }
+      ],
+      "error": "one is a prefix of the other"
     }
   ]
 }

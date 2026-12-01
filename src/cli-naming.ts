@@ -277,10 +277,18 @@ export function computeCliNaming(ops: readonly CliNamingInput[]): (OperationCli 
   const explicit = pending.filter((p) => p.explicit).sort(order);
   for (const p of explicit) {
     for (const path of [p.ext.command, ...p.ext.aliases]) {
-      const dup = explicitPaths.find((e) => e.path.join(' ') === path.join(' '));
-      if (dup) {
+      // Case-insensitive: equal paths are duplicates; a proper prefix would make
+      // one path both a leaf command and a group.
+      const pl = path.map((w) => w.toLowerCase());
+      for (const e of explicitPaths) {
+        const el = e.path.map((w) => w.toLowerCase());
+        const n = Math.min(el.length, pl.length);
+        if (el.slice(0, n).join('\0') !== pl.slice(0, n).join('\0')) continue;
         throw new CliNamingError(
-          `${pointer(p.op)}: duplicate x-cli command path '${path.join(' ')}' for ${p.op.operationId} (also ${dup.opId})`
+          el.length === pl.length
+            ? `${pointer(p.op)}: duplicate x-cli command path '${path.join(' ')}' for ${p.op.operationId} (also ${e.opId})`
+            : `${pointer(p.op)}: x-cli command path '${path.join(' ')}' for ${p.op.operationId} conflicts with ` +
+                `'${e.path.join(' ')}' (${e.opId}): one is a prefix of the other`
         );
       }
       explicitPaths.push({ path, opId: p.op.operationId });
