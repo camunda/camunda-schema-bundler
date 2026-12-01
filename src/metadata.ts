@@ -41,7 +41,8 @@ export function extractMetadata(
   const arrays = extractArraySchemas(schemas);
   const { eventuallyConsistentOps, operations, bodyFields, inputTypes } = extractOperations(
     spec,
-    sourceFileByOp
+    sourceFileByOp,
+    !!cliNaming?.facts
   );
   const cliByOp = computeCliNaming(
     operations.map((op, i) => ({
@@ -380,7 +381,9 @@ function extractSemanticProviders(
 
 function extractOperations(
   spec: Record<string, unknown>,
-  sourceFileByOp?: Map<string, string>
+  sourceFileByOp?: Map<string, string>,
+  /** Resolve declared input schema types (only needed for `cliNaming.facts`). */
+  collectTypes = false
 ): {
   eventuallyConsistentOps: EventuallyConsistentOp[];
   operations: OperationSummary[];
@@ -463,7 +466,7 @@ function extractOperations(
         if (pIn === 'path') pathParams.push(pName);
         else if (pIn === 'query') queryParams.push({ name: pName, required: !!p['required'] });
         else continue;
-        opInputTypes[`${pIn}:${pName}`] = schemaTypes(
+        if (collectTypes) opInputTypes[`${pIn}:${pName}`] = schemaTypes(
           p['schema'] as Record<string, unknown> | undefined,
           componentSchemas,
           `${method.toUpperCase()} ${pathStr} parameter ${pName}`
@@ -519,7 +522,7 @@ function extractOperations(
             const schema = resolveSchemaRef(rawSchema, componentSchemas, `${method.toUpperCase()} ${pathStr} requestBody`);
             // Pass the raw schema: an OpenAPI 3.1 `$ref` may carry sibling
             // keywords (e.g. `properties`) that also contribute fields.
-            collectBodyFields(rawSchema, componentSchemas, opBodyFields, new Set());
+            collectBodyFields(rawSchema, componentSchemas, opBodyFields, new Set(), collectTypes);
 
             const variants = (schema['oneOf'] || schema['anyOf']) as
               | Record<string, unknown>[]
@@ -921,20 +924,21 @@ function collectBodyFields(
   schema: Record<string, unknown> | undefined,
   componentSchemas: Record<string, unknown>,
   out: Map<string, Set<string>>,
-  visiting: Set<Record<string, unknown>>
+  visiting: Set<Record<string, unknown>>,
+  collectTypes: boolean
 ): void {
   if (!schema || typeof schema !== 'object' || visiting.has(schema)) return;
   visiting.add(schema);
   const ref = schema['$ref'];
   if (typeof ref === 'string') {
     // Follow the reference AND keep collecting this node's siblings below.
-    collectBodyFields(followSchemaRef(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting);
+    collectBodyFields(followSchemaRef(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting, collectTypes);
   }
   const props = schema['properties'];
   if (props && typeof props === 'object') {
     for (const [k, v] of Object.entries(props as Record<string, unknown>)) {
       const types = out.get(k) ?? new Set<string>();
-      if (v && typeof v === 'object') {
+      if (collectTypes && v && typeof v === 'object') {
         for (const t of schemaTypes(v as Record<string, unknown>, componentSchemas, `body field ${k}`)) types.add(t);
       }
       out.set(k, types);
@@ -943,7 +947,7 @@ function collectBodyFields(
   for (const key of ['allOf', 'oneOf', 'anyOf']) {
     const list = schema[key];
     if (Array.isArray(list)) {
-      for (const s of list) collectBodyFields(s as Record<string, unknown>, componentSchemas, out, visiting);
+      for (const s of list) collectBodyFields(s as Record<string, unknown>, componentSchemas, out, visiting, collectTypes);
     }
   }
 }

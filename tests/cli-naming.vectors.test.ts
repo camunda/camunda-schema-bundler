@@ -381,6 +381,30 @@ describe('cli neutral facts (options.facts)', () => {
 
   it('throws on a dangling $ref in a parameter schema', () => {
     const s = { paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/Nope' } }] } } } };
-    expect(() => extractMetadata(s, {}, 'h')).toThrow(/schema types of GET \/w\/\{id\} parameter id/);
+    expect(() => extractMetadata(s, {}, 'h', undefined, { facts: true })).toThrow(/schema types of GET \/w\/\{id\} parameter id/);
+  });
+
+  it('does not resolve input schema types when facts is off (2.6.0 behaviour)', () => {
+    // Interior / non-component $refs in parameter and body-field schemas bundled
+    // fine under 2.6.0; type extraction must not newly reject them by default.
+    const interior = '#/components/schemas/X/properties/y';
+    const s = {
+      components: { schemas: { X: { type: 'object', properties: { y: { type: 'string' } } } } },
+      paths: {
+        '/w/{id}': {
+          post: {
+            operationId: 'postW',
+            parameters: [
+              { name: 'id', in: 'path', schema: { $ref: interior } },
+              { name: 'q', in: 'query', schema: { $ref: interior } },
+            ],
+            requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { f: { $ref: interior } } } } } },
+          },
+        },
+      },
+    };
+    const op = extractMetadata(s, (s.components.schemas as Record<string, unknown>), 'h').operations[0];
+    expect(op.cli).toBeDefined();
+    expect(() => extractMetadata(s, s.components.schemas, 'h', undefined, { facts: true })).toThrow(/schema types of/);
   });
 });
