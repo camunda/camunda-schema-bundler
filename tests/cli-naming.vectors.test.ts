@@ -1,12 +1,17 @@
 /**
- * Runs the published shared test vectors (fixtures/cli-naming.json) that
- * d8ctl uses to keep its runtime-extension naming identical, and guards the
- * order-independence of the collision rule for every case.
+ * Runs the published shared test vectors (fixtures/cli-naming.json, synthetic
+ * operations only) and guards the order-independence of the collision rule
+ * for every case.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { computeCliNaming, CliNamingError, type CliNamingInput } from '../src/cli-naming.js';
+import {
+  computeCliNaming,
+  CliNamingError,
+  DEFAULT_CLI_VERBS,
+  type CliNamingInput,
+} from '../src/cli-naming.js';
 import { extractMetadata } from '../src/metadata.js';
 
 const vectors = JSON.parse(
@@ -244,5 +249,138 @@ describe('extractMetadata emits cli', () => {
   it('fails the bundle on a malformed x-cli', () => {
     const bad = { paths: { '/a': { get: { operationId: 'getA', 'x-cli': { command: 'a get' } } } } };
     expect(() => extractMetadata(bad, {}, 'h')).toThrow(/#\/paths\/~1a\/get\/x-cli\/command/);
+  });
+});
+
+describe('cli naming options', () => {
+  const op = (operationId: string, path: string, extra: Partial<CliNamingInput> = {}): CliNamingInput => ({
+    operationId, method: 'post', path, pathParams: [], ...extra,
+  });
+
+  it('defaults are the documented defaults (explicit defaults give identical output for every vector)', () => {
+    for (const c of vectors.cases) {
+      const implicit = computeCliNaming(c.operations);
+      expect(computeCliNaming(c.operations, {})).toEqual(implicit);
+      expect(
+        computeCliNaming(c.operations, { verbs: DEFAULT_CLI_VERBS, collisionFallback: 'operation-id', facts: false })
+      ).toEqual(implicit);
+      expect(JSON.stringify(implicit)).not.toContain('positionalFacts');
+    }
+  });
+
+  it('uses a configured verb list, longest first, at a word boundary', () => {
+    const ops = [op('frobWidget', '/w'), op('frobnicateWidget', '/w2'), op('searchWidgets', '/w3')];
+    const out = computeCliNaming(ops, { verbs: ['frob', 'frobnicate'] });
+    expect(out.map((c) => c?.command)).toEqual([
+      ['widget', 'frob'],
+      ['widget', 'frobnicate'],
+      // `search` is not configured: the leading lowercase word is still the verb.
+      ['widgets', 'search'],
+    ]);
+    // A configured list replaces the default: `reset` is no longer a known verb.
+    expect(computeCliNaming([op('resetaClock', '/c')], { verbs: ['get'] })[0]?.verb).toBe('reseta');
+    expect(computeCliNaming([op('resetaClock', '/c')])[0]?.verb).toBe('reseta');
+  });
+
+  it('rejects an invalid verb list', () => {
+    for (const verbs of [['Get'], [''], ['two words'], 'get' as unknown as string[]]) {
+      expect(() => computeCliNaming([op('getX', '/x')], { verbs })).toThrow(CliNamingError);
+    }
+    expect(() => computeCliNaming([op('getX', '/x')], { verbs: ['Get'] })).toThrow(/options\.verbs\[0\]/);
+  });
+
+  it("collisionFallback 'error' throws on any derived collision, in any input order", () => {
+    const ops = [op('getFoo', '/a'), op('getFOO', '/b')];
+    expect(computeCliNaming(ops).map((c) => c?.command)).toEqual([['get-foo', 'get'], ['foo', 'get']]);
+    for (const o of [ops, [...ops].reverse()]) {
+      expect(() => computeCliNaming(o, { collisionFallback: 'error' })).toThrow(CliNamingError);
+      expect(() => computeCliNaming(o, { collisionFallback: 'error' })).toThrow(/duplicate command 'foo get'/);
+    }
+    // ...including a derived name that equals an x-cli.command.
+    const withExplicit = [op('getFoo', '/a'), op('other', '/b', { vendorExtensions: { 'x-cli': { command: ['foo', 'get'] } } })];
+    expect(() => computeCliNaming(withExplicit, { collisionFallback: 'error' })).toThrow(/duplicate command 'foo get'/);
+    // No collision: identical to the default.
+    const clean = [op('getFoo', '/a'), op('getBar', '/b')];
+    expect(computeCliNaming(clean, { collisionFallback: 'error' })).toEqual(computeCliNaming(clean));
+  });
+
+  it('rejects an unknown collisionFallback', () => {
+    expect(() =>
+      computeCliNaming([op('getX', '/x')], { collisionFallback: 'first' as unknown as 'error' })
+    ).toThrow(/options\.collisionFallback/);
+  });
+
+  it('x-cli.command takes precedence over the operationId-derived name', () => {
+    const out = computeCliNaming([op('getWidget', '/w', { vendorExtensions: { 'x-cli': { command: ['gizmo', 'show'] } } })]);
+    expect(out[0]).toMatchObject({ resource: 'gizmo', verb: 'show', command: ['gizmo', 'show'] });
+  });
+});
+
+describe('cli neutral facts (options.facts)', () => {
+  const multipart = {
+    paths: {
+      '/folders/{folderId}/uploads': {
+        post: {
+          operationId: 'createUpload',
+          parameters: [
+            { name: 'folderId', in: 'path', required: true, schema: { $ref: '#/components/schemas/FolderId' } },
+            { name: 'overwrite', in: 'query', schema: { type: 'boolean' } },
+          ],
+          requestBody: {
+            content: {
+              'multipart/form-data': {
+                schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' }, label: { type: ['string', 'null'] } } },
+              },
+            },
+          },
+          'x-cli': { positional: ['folderId', 'file', 'overwrite'] },
+        },
+      },
+    },
+    components: { schemas: { FolderId: { type: 'string' } } },
+  };
+
+  it('emits positional location and type and body content types for a multipart operation', () => {
+    const cli = extractMetadata(multipart, {}, 'h', undefined, { facts: true }).operations[0].cli;
+    expect(cli?.positional).toEqual(['folderId', 'file', 'overwrite']);
+    expect(cli?.positionalFacts).toEqual([
+      { name: 'folderId', in: 'path', types: ['string'] },
+      { name: 'file', in: 'body', types: ['string'] },
+      { name: 'overwrite', in: 'query', types: ['boolean'] },
+    ]);
+    expect(cli?.bodyContentTypes).toEqual(['multipart/form-data']);
+  });
+
+  it('emits no facts by default, so the cli shape is unchanged', () => {
+    const cli = extractMetadata(multipart, {}, 'h').operations[0].cli;
+    expect(Object.keys(cli ?? {}).sort()).toEqual(['aliases', 'audience', 'command', 'positional', 'resource', 'verb']);
+  });
+
+  it('reports multi-type and undeclared types, and an empty body list without a body', () => {
+    const s = {
+      paths: {
+        '/w/{id}': {
+          get: {
+            operationId: 'getW',
+            parameters: [{ name: 'id', in: 'path', required: true }],
+            'x-cli': { positional: ['id'] },
+          },
+        },
+      },
+    };
+    const cli = extractMetadata(s, {}, 'h', undefined, { facts: true }).operations[0].cli;
+    expect(cli?.positionalFacts).toEqual([{ name: 'id', in: 'path', types: [] }]);
+    expect(cli?.bodyContentTypes).toEqual([]);
+    const label = computeCliNaming(
+      [{ operationId: 'createX', method: 'post', path: '/x', pathParams: [], bodyFields: ['label'],
+        inputTypes: { 'body:label': ['string', 'null', 'string'] }, vendorExtensions: { 'x-cli': { positional: ['label'] } } }],
+      { facts: true }
+    )[0];
+    expect(label?.positionalFacts).toEqual([{ name: 'label', in: 'body', types: ['null', 'string'] }]);
+  });
+
+  it('throws on a dangling $ref in a parameter schema', () => {
+    const s = { paths: { '/w/{id}': { get: { operationId: 'getW', parameters: [{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/Nope' } }] } } } };
+    expect(() => extractMetadata(s, {}, 'h')).toThrow(/schema types of GET \/w\/\{id\} parameter id/);
   });
 });

@@ -22,7 +22,7 @@ import type {
   DeprecatedEnumMemberEntry,
   SemanticProviderEntry,
 } from './types.js';
-import { computeCliNaming } from './cli-naming.js';
+import { computeCliNaming, type CliNamingOptions } from './cli-naming.js';
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'] as const;
 
@@ -33,17 +33,25 @@ export function extractMetadata(
   spec: Record<string, unknown>,
   schemas: Record<string, unknown>,
   specHash: string,
-  sourceFileByOp?: Map<string, string>
+  sourceFileByOp?: Map<string, string>,
+  cliNaming?: CliNamingOptions
 ): SpecMetadata {
   const semanticKeys = extractSemanticKeys(schemas);
   const unions = extractUnions(schemas);
   const arrays = extractArraySchemas(schemas);
-  const { eventuallyConsistentOps, operations, bodyFields } = extractOperations(
+  const { eventuallyConsistentOps, operations, bodyFields, inputTypes } = extractOperations(
     spec,
     sourceFileByOp
   );
   const cliByOp = computeCliNaming(
-    operations.map((op, i) => ({ ...op, queryParams: op.queryParams.map((q) => q.name), bodyFields: bodyFields[i] }))
+    operations.map((op, i) => ({
+      ...op,
+      queryParams: op.queryParams.map((q) => q.name),
+      bodyFields: bodyFields[i],
+      inputTypes: inputTypes[i],
+      bodyContentTypes: op.requestBodyContentTypes,
+    })),
+    cliNaming
   );
   operations.forEach((op, i) => {
     op.cli = cliByOp[i];
@@ -378,13 +386,16 @@ function extractOperations(
   operations: OperationSummary[];
   /** Per operation (same index): top-level request body property names. */
   bodyFields: string[][];
+  /** Per operation (same index): declared schema types per input, keyed `<in>:<name>`. */
+  inputTypes: Record<string, string[]>[];
 } {
   const eventuallyConsistentOps: EventuallyConsistentOp[] = [];
   const operations: OperationSummary[] = [];
   const bodyFields: string[][] = [];
+  const inputTypes: Record<string, string[]>[] = [];
 
   const paths = spec['paths'] as Record<string, unknown> | undefined;
-  if (!paths) return { eventuallyConsistentOps, operations, bodyFields };
+  if (!paths) return { eventuallyConsistentOps, operations, bodyFields, inputTypes };
 
   const componentSchemas = (
     (spec['components'] as Record<string, unknown> | undefined)?.['schemas'] as
@@ -442,6 +453,7 @@ function extractOperations(
         merged.set(`${String(p['in'])}\0${String(p['name'])}`, p);
       }
       const rawParams = [...merged.values()];
+      const opInputTypes: Record<string, string[]> = {};
       const pathParams: string[] = [];
       const queryParams: OperationQueryParam[] = [];
       for (const p of rawParams) {
@@ -450,6 +462,12 @@ function extractOperations(
         if (!pName) continue;
         if (pIn === 'path') pathParams.push(pName);
         else if (pIn === 'query') queryParams.push({ name: pName, required: !!p['required'] });
+        else continue;
+        opInputTypes[`${pIn}:${pName}`] = schemaTypes(
+          p['schema'] as Record<string, unknown> | undefined,
+          componentSchemas,
+          `${method.toUpperCase()} ${pathStr} parameter ${pName}`
+        );
       }
 
       const hasRequestBody = !!op['requestBody'];
@@ -460,7 +478,7 @@ function extractOperations(
       let optionalTenantIdsInBody = false;
       const requestBodyContentTypes: string[] = [];
       let requestBodySchemaRef: string | undefined;
-      const opBodyFields = new Set<string>();
+      const opBodyFields = new Map<string, Set<string>>();
 
       if (hasRequestBody) {
         // Resolve `requestBody` itself if it points at
@@ -596,7 +614,9 @@ function extractOperations(
 
       const sourceFile = sourceFileByOp?.get(`${method} ${pathStr}`) ?? '';
 
-      bodyFields.push([...opBodyFields].sort());
+      bodyFields.push([...opBodyFields.keys()].sort());
+      for (const [name, types] of opBodyFields) opInputTypes[`body:${name}`] = [...types].sort();
+      inputTypes.push(opInputTypes);
       operations.push({
         operationId,
         path: pathStr,
@@ -633,7 +653,7 @@ function extractOperations(
     }
   }
 
-  return { eventuallyConsistentOps, operations, bodyFields };
+  return { eventuallyConsistentOps, operations, bodyFields, inputTypes };
 }
 
 /**
@@ -875,11 +895,32 @@ function conjunctiveUnions(
   return out;
 }
 
-/** Top-level property names of a body schema, through $ref/allOf/oneOf/anyOf. */
+/** Declared `type` values of a schema, following its `$ref` chain (throws on cycles or dangling refs). */
+function schemaTypes(
+  start: Record<string, unknown> | undefined,
+  componentSchemas: Record<string, unknown>,
+  where: string
+): string[] {
+  const types = new Set<string>();
+  const chain: string[] = [];
+  let node = start;
+  while (node && typeof node === 'object') {
+    const t = node['type'];
+    if (typeof t === 'string') types.add(t);
+    else if (Array.isArray(t)) for (const x of t) if (typeof x === 'string') types.add(x);
+    const ref = node['$ref'];
+    if (typeof ref !== 'string') break;
+    node = followSchemaRef(ref, chain, componentSchemas, `schema types of ${where}`);
+    chain.push(ref);
+  }
+  return [...types].sort();
+}
+
+/** Top-level properties (name → declared types) of a body schema, through $ref/allOf/oneOf/anyOf. */
 function collectBodyFields(
   schema: Record<string, unknown> | undefined,
   componentSchemas: Record<string, unknown>,
-  out: Set<string>,
+  out: Map<string, Set<string>>,
   visiting: Set<Record<string, unknown>>
 ): void {
   if (!schema || typeof schema !== 'object' || visiting.has(schema)) return;
@@ -890,7 +931,15 @@ function collectBodyFields(
     collectBodyFields(followSchemaRef(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting);
   }
   const props = schema['properties'];
-  if (props && typeof props === 'object') for (const k of Object.keys(props)) out.add(k);
+  if (props && typeof props === 'object') {
+    for (const [k, v] of Object.entries(props as Record<string, unknown>)) {
+      const types = out.get(k) ?? new Set<string>();
+      if (v && typeof v === 'object') {
+        for (const t of schemaTypes(v as Record<string, unknown>, componentSchemas, `body field ${k}`)) types.add(t);
+      }
+      out.set(k, types);
+    }
+  }
   for (const key of ['allOf', 'oneOf', 'anyOf']) {
     const list = schema[key];
     if (Array.isArray(list)) {

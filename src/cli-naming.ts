@@ -1,17 +1,30 @@
 /**
- * CLI command naming per operation (camunda-schema-bundler#65).
+ * Command-line naming per operation.
  *
- * Computes the `resource verb` command name that command-line tools built
- * from the Orchestration Cluster API (d8ctl, c8ctl) expose for each
- * operation, so every consumer gets identical names from one implementation.
+ * A generic rule over any OpenAPI document: every operation gets a
+ * `resource verb` command name derived from its `operationId`, with the
+ * `x-cli` extension honoured when present. The bundler does not know which
+ * spec it bundles or which tools consume the names; spec owners rename with
+ * `x-cli`, and consumers decide what they can bind from neutral facts.
  *
- * The specification is d8ctl 0.13.0's behaviour (`source/d8ctl/specmodel.d`:
- * `splitOp`, `kebab`, `x-cli` handling), with one deliberate change: the
- * collision fallback is independent of the order the spec is walked in.
+ * The verb list and the collision fallback are options
+ * ({@link CliNamingOptions}); their defaults are documented below.
  *
  * Contract: every input either gets a deterministic name, or this module
  * throws. It never silently drops or guesses.
  */
+
+/** Where a positional input lives in the request. */
+export type CliInputLocation = 'path' | 'query' | 'body';
+
+/** Neutral facts about one positional input (emitted only with `options.facts`). */
+export interface CliPositionalFact {
+  name: string;
+  /** `path`, `query`, or a top-level request body field (`body`). */
+  in: CliInputLocation;
+  /** Declared JSON Schema `type` values, sorted and distinct. Empty when undeclared. */
+  types: string[];
+}
 
 /** The `cli` object emitted on every `OperationSummary`. */
 export interface OperationCli {
@@ -39,6 +52,42 @@ export interface OperationCli {
    * parameters in the order their `{placeholder}` appears in the path.
    */
   positional: string[];
+  /**
+   * Facts about each `positional` entry, same order. Present only when
+   * {@link CliNamingOptions.facts} is true.
+   */
+  positionalFacts?: CliPositionalFact[];
+  /**
+   * Request body content types, in spec order (empty when no body). Present
+   * only when {@link CliNamingOptions.facts} is true.
+   */
+  bodyContentTypes?: string[];
+}
+
+/** How a derived name that collides with another command is resolved. */
+export type CliCollisionFallback = 'operation-id' | 'error';
+
+/** Naming options. Every field has a documented default. */
+export interface CliNamingOptions {
+  /**
+   * Verbs recognised at the start of an operationId: matched longest first
+   * (stable for equal lengths), and only when the ID equals the verb or the
+   * verb is followed by an uppercase letter. An operationId starting with
+   * none of them uses its leading lowercase word. Default:
+   * {@link DEFAULT_CLI_VERBS}.
+   */
+  verbs?: readonly string[];
+  /**
+   * `operation-id` (default): among colliding derived names, the first in
+   * operationId order keeps the name and the others use the whole
+   * operationId in kebab case as resource. `error`: any collision throws.
+   */
+  collisionFallback?: CliCollisionFallback;
+  /**
+   * Emit `positionalFacts` and `bodyContentTypes` on each `cli` object.
+   * Default `false` (the `cli` shape is unchanged).
+   */
+  facts?: boolean;
 }
 
 /** The operation fields naming depends on. */
@@ -51,6 +100,10 @@ export interface CliNamingInput {
   queryParams?: string[];
   /** Top-level request body property names; `x-cli.positional` may bind to them. Absent = none. */
   bodyFields?: string[];
+  /** Declared schema `type` values per input, keyed `<in>:<name>` (e.g. `path:id`). Used by `options.facts`. */
+  inputTypes?: Record<string, string[]>;
+  /** Request body content types, in spec order. Used by `options.facts`. */
+  bodyContentTypes?: string[];
   vendorExtensions?: Record<string, unknown>;
 }
 
@@ -64,18 +117,32 @@ export class CliNamingError extends Error {
 /** Only these methods get a CLI name (the transport sends nothing else). */
 export const CLI_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
-/** Verbs recognised at the start of an operationId (d8ctl 0.13.0 `VERBS`). */
-const VERB_LIST = [
+/** Default verbs recognised at the start of an operationId, in declaration order. */
+export const DEFAULT_CLI_VERBS: readonly string[] = [
   'search', 'create', 'update', 'delete', 'cancel', 'trigger', 'assign',
   'unassign', 'complete', 'fail', 'throw', 'activate', 'pin', 'reset',
   'take', 'list', 'resume', 'suspend', 'migrate', 'modify', 'resolve',
   'publish', 'correlate', 'evaluate', 'deploy', 'get', 'broadcast',
   'pause', 'restore', 'change', 'sync',
 ];
-/** Longest first, stable for equal lengths (as d8ctl sorts them). */
-export const CLI_VERBS: readonly string[] = VERB_LIST.map((v, i) => ({ v, i }))
-  .sort((a, b) => b.v.length - a.v.length || a.i - b.i)
-  .map(({ v }) => v);
+
+/** Longest first, stable for equal lengths; throws on an invalid entry. */
+export function sortVerbs(verbs: readonly string[]): string[] {
+  if (!Array.isArray(verbs)) {
+    throw new CliNamingError(`options.verbs: expected an array of lowercase words, got ${JSON.stringify(verbs)}`);
+  }
+  verbs.forEach((v, i) => {
+    if (typeof v !== 'string' || !/^[a-z][a-z0-9]*$/.test(v)) {
+      throw new CliNamingError(`options.verbs[${i}]: expected a non-empty lowercase word, got ${JSON.stringify(v)}`);
+    }
+  });
+  return verbs.map((v, i) => ({ v, i }))
+    .sort((a, b) => b.v.length - a.v.length || a.i - b.i)
+    .map(({ v }) => v);
+}
+
+/** {@link DEFAULT_CLI_VERBS}, longest first: the order they are matched in. */
+export const CLI_VERBS: readonly string[] = sortVerbs(DEFAULT_CLI_VERBS);
 
 /** `camelCase/stuff` → `camel-case-stuff`. */
 export function kebab(s: string): string {
@@ -91,8 +158,8 @@ export function kebab(s: string): string {
  * operationId → [verb, resource-remainder], e.g. `searchProcessInstances` →
  * [`search`, `ProcessInstances`]. A verb-only ID returns the ID as resource.
  */
-export function splitOperationId(oid: string): [string, string] {
-  for (const v of CLI_VERBS) {
+export function splitOperationId(oid: string, sortedVerbs: readonly string[] = CLI_VERBS): [string, string] {
+  for (const v of sortedVerbs) {
     if (oid === v) return [v, oid];
     if (oid.startsWith(v) && oid.length > v.length && isUpper(oid[v.length])) {
       return [v, oid.slice(v.length)];
@@ -225,10 +292,11 @@ function pointer(op: CliNamingInput): string {
  * `ops`; an entry is `null` for an operation that gets no command
  * (`x-cli.exclude: true`, or a method outside {@link CLI_METHODS}).
  *
- * Naming rule (d8ctl 0.13.0):
+ * Naming rule:
  * 1. `x-cli.command` (non-empty array of kebab-case words) is the command:
  *    the last word is the verb, the rest (space-joined) the resource.
- * 2. Otherwise the operationId is split into a leading verb and a remainder;
+ * 2. Otherwise the operationId is split into a leading verb (`options.verbs`)
+ *    and a remainder;
  *    the resource is the remainder in kebab case (a verb-only ID uses the
  *    verb itself as resource).
  * 3. Collisions (same resource and case-insensitive verb) are resolved
@@ -237,12 +305,23 @@ function pointer(op: CliNamingInput): string {
  *    operations are sorted by operationId, the first keeps the derived name
  *    and the others use the whole operationId in kebab case as resource
  *    (ties on operationId, e.g. dereferenced Path Item aliases, are broken
- *    by path, then method). Any collision that remains throws.
+ *    by path, then method). Any collision that remains throws. With
+ *    `options.collisionFallback: 'error'` every derived collision throws.
  *
  * Throws {@link CliNamingError} on a malformed `x-cli`, an unresolvable collision, or an `x-cli` path that would
  * shadow a derived command.
  */
-export function computeCliNaming(ops: readonly CliNamingInput[]): (OperationCli | null)[] {
+export function computeCliNaming(
+  ops: readonly CliNamingInput[],
+  options: CliNamingOptions = {}
+): (OperationCli | null)[] {
+  const verbs = options.verbs === undefined ? CLI_VERBS : sortVerbs(options.verbs);
+  const fallbackMode = options.collisionFallback ?? 'operation-id';
+  if (fallbackMode !== 'operation-id' && fallbackMode !== 'error') {
+    throw new CliNamingError(
+      `options.collisionFallback: expected 'operation-id' or 'error', got ${JSON.stringify(fallbackMode)}`
+    );
+  }
   const result: (OperationCli | null)[] = ops.map(() => null);
   interface Pending {
     op: CliNamingInput;
@@ -266,7 +345,7 @@ export function computeCliNaming(ops: readonly CliNamingInput[]): (OperationCli 
         verb: ext.command[ext.command.length - 1],
       });
     } else {
-      const [verb, rest] = splitOperationId(op.operationId);
+      const [verb, rest] = splitOperationId(op.operationId, verbs);
       pending.push({ op, index, ext, explicit: false, verb, resource: kebab(rest) || kebab(verb) });
     }
   });
@@ -282,7 +361,7 @@ export function computeCliNaming(ops: readonly CliNamingInput[]): (OperationCli 
   for (const p of explicit) {
     for (const path of [p.ext.command, ...p.ext.aliases]) {
       // Case-insensitive: equal paths are duplicates. A path that is a proper
-      // prefix of another is allowed (d8ctl 0.13.0 checkPathConflicts parity).
+      // prefix of another is allowed.
       const pl = path.map((w) => w.toLowerCase()).join('\0');
       for (const e of explicitPaths) {
         if (e.path.map((w) => w.toLowerCase()).join('\0') !== pl) continue;
@@ -300,8 +379,14 @@ export function computeCliNaming(ops: readonly CliNamingInput[]): (OperationCli 
   const fallback: Pending[] = [];
   for (const p of derived) {
     const k = key(p.resource, p.verb);
-    if (taken.has(k)) fallback.push(p);
-    else taken.set(k, p.op.operationId);
+    const holder = taken.get(k);
+    if (holder === undefined) taken.set(k, p.op.operationId);
+    else if (fallbackMode === 'error') {
+      throw new CliNamingError(
+        `${pointer(p.op)}: duplicate command '${p.resource} ${p.verb}' for ${p.op.operationId} (also ${holder}); ` +
+          `collisionFallback is 'error' (rename one with x-cli.command)`
+      );
+    } else fallback.push(p);
   }
   for (const p of fallback) {
     const original = `${p.resource} ${p.verb}`;
@@ -350,8 +435,23 @@ export function computeCliNaming(ops: readonly CliNamingInput[]): (OperationCli 
           : 'public',
       positional,
     };
+    if (options.facts) {
+      result[p.index]!.positionalFacts = positional.map((name) => positionalFact(p.op, name));
+      result[p.index]!.bodyContentTypes = [...(p.op.bodyContentTypes ?? [])];
+    }
   }
   return result;
+}
+
+/** Location (path, then query, then body) and declared types of one positional name. */
+function positionalFact(op: CliNamingInput, name: string): CliPositionalFact {
+  const loc: CliInputLocation = op.pathParams.includes(name)
+    ? 'path'
+    : (op.queryParams ?? []).includes(name)
+      ? 'query'
+      : 'body';
+  const types = [...new Set(op.inputTypes?.[`${loc}:${name}`] ?? [])].sort(cmp);
+  return { name, in: loc, types };
 }
 
 /** `x-cli.positional` names each argument at most once, only names real inputs, and binds every path parameter. */

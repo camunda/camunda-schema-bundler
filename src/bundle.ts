@@ -1652,7 +1652,7 @@ export async function bundle(options: BundleOptions): Promise<BundleResult> {
   // ── Step 6: Extract metadata IR ───────────────────────────────────────────
 
   const specHash = hashDirectoryTree(options.specDir);
-  const metadata = extractMetadata(bundled, schemas, specHash, sourceFileByOp);
+  const metadata = extractMetadata(bundled, schemas, specHash, sourceFileByOp, options.cliNaming);
 
   // ── Step 6b: Read sibling semantic-kinds.json (camunda/camunda-schema-bundler#28) ──
   //

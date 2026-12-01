@@ -1,5 +1,5 @@
 {
-  "description": "Shared test vectors for CLI command naming (camunda-schema-bundler#65). Input: operations as CliNamingInput (operationId, method, path, pathParams, vendorExtensions). cases[].expected is the cli object for each input operation, in input order (null = no command). errors[] must throw; the message contains errors[].error. Each case is evaluated on its own.",
+  "description": "Shared test vectors for CLI command naming (generic rule over any OpenAPI document, default options). Input: operations as CliNamingInput (operationId, method, path, pathParams, vendorExtensions). cases[].expected is the cli object for each input operation, in input order (null = no command). errors[] must throw; the message contains errors[].error. Each case is evaluated on its own.",
   "schemaVersion": "2.1.0",
   "cases": [
     {
@@ -7,18 +7,18 @@
       "description": "Leading known verb; the remainder in kebab case is the resource.",
       "operations": [
         {
-          "operationId": "searchProcessInstances",
+          "operationId": "searchShipmentOrders",
           "method": "post",
-          "path": "/process-instances/search",
+          "path": "/shipment-orders/search",
           "pathParams": []
         },
         {
-          "operationId": "assignUserToGroup",
+          "operationId": "assignMemberToTeam",
           "method": "put",
-          "path": "/groups/{groupId}/users/{username}",
+          "path": "/teams/{teamId}/members/{memberName}",
           "pathParams": [
-            "username",
-            "groupId"
+            "memberName",
+            "teamId"
           ]
         },
         {
@@ -28,20 +28,20 @@
           "pathParams": []
         },
         {
-          "operationId": "getProcessInstanceCallHierarchy",
+          "operationId": "getShipmentTrackingHistory",
           "method": "get",
-          "path": "/process-instances/{processInstanceKey}/call-hierarchy",
+          "path": "/shipments/{shipmentKey}/tracking-history",
           "pathParams": [
-            "processInstanceKey"
+            "shipmentKey"
           ]
         }
       ],
       "expected": [
         {
-          "resource": "process-instances",
+          "resource": "shipment-orders",
           "verb": "search",
           "command": [
-            "process-instances",
+            "shipment-orders",
             "search"
           ],
           "aliases": [],
@@ -49,17 +49,17 @@
           "positional": []
         },
         {
-          "resource": "user-to-group",
+          "resource": "member-to-team",
           "verb": "assign",
           "command": [
-            "user-to-group",
+            "member-to-team",
             "assign"
           ],
           "aliases": [],
           "audience": "public",
           "positional": [
-            "groupId",
-            "username"
+            "teamId",
+            "memberName"
           ]
         },
         {
@@ -74,16 +74,16 @@
           "positional": []
         },
         {
-          "resource": "process-instance-call-hierarchy",
+          "resource": "shipment-tracking-history",
           "verb": "get",
           "command": [
-            "process-instance-call-hierarchy",
+            "shipment-tracking-history",
             "get"
           ],
           "aliases": [],
           "audience": "public",
           "positional": [
-            "processInstanceKey"
+            "shipmentKey"
           ]
         }
       ]
@@ -122,11 +122,11 @@
       "description": "Known verbs are matched longest first, and only at a word boundary (next char uppercase).",
       "operations": [
         {
-          "operationId": "unassignUserTask",
+          "operationId": "unassignParcel",
           "method": "delete",
-          "path": "/user-tasks/{userTaskKey}/assignee",
+          "path": "/parcels/{parcelKey}/assignee",
           "pathParams": [
-            "userTaskKey"
+            "parcelKey"
           ]
         },
         {
@@ -138,16 +138,16 @@
       ],
       "expected": [
         {
-          "resource": "user-task",
+          "resource": "parcel",
           "verb": "unassign",
           "command": [
-            "user-task",
+            "parcel",
             "unassign"
           ],
           "aliases": [],
           "audience": "public",
           "positional": [
-            "userTaskKey"
+            "parcelKey"
           ]
         },
         {
@@ -509,24 +509,24 @@
       "description": "Order-independent: colliding operations are sorted by operationId (code-unit order); the first keeps the derived name, the others use the whole operationId in kebab case. Listed here in reverse order on purpose.",
       "operations": [
         {
-          "operationId": "searchProcess_Instances",
+          "operationId": "searchShipment_Orders",
           "method": "post",
-          "path": "/v2/process-instances/search",
+          "path": "/v2/shipment-orders/search",
           "pathParams": []
         },
         {
-          "operationId": "searchProcessInstances",
+          "operationId": "searchShipmentOrders",
           "method": "post",
-          "path": "/process-instances/search",
+          "path": "/shipment-orders/search",
           "pathParams": []
         }
       ],
       "expected": [
         {
-          "resource": "search-process-instances",
+          "resource": "search-shipment-orders",
           "verb": "search",
           "command": [
-            "search-process-instances",
+            "search-shipment-orders",
             "search"
           ],
           "aliases": [],
@@ -534,10 +534,10 @@
           "positional": []
         },
         {
-          "resource": "process-instances",
+          "resource": "shipment-orders",
           "verb": "search",
           "command": [
-            "process-instances",
+            "shipment-orders",
             "search"
           ],
           "aliases": [],
@@ -640,7 +640,7 @@
     },
     {
       "name": "explicit command path may be a prefix of another",
-      "description": "Prefix-sharing explicit paths are allowed (d8ctl 0.13.0 parity); only identical paths conflict.",
+      "description": "Prefix-sharing explicit paths are allowed; only identical paths conflict.",
       "operations": [
         {
           "operationId": "a",
@@ -731,7 +731,7 @@
           }
         }
       ],
-      "description": "Prefix-sharing explicit paths are allowed (d8ctl 0.13.0 parity); only identical paths conflict.",
+      "description": "Prefix-sharing explicit paths are allowed; only identical paths conflict.",
       "expected": [
         {
           "resource": "thing",
