@@ -511,6 +511,18 @@ function extractOperations(
               break;
             }
           }
+          // Body fields come from EVERY media type with a schema (form-urlencoded,
+          // xml, vendor types, ...). A media-type filter here would hide fields,
+          // so an explicit positional naming one of them could silently resolve
+          // to a same-named query parameter instead of being reported ambiguous.
+          for (const mediaObj of Object.values(content)) {
+            const media = mediaObj as Record<string, unknown> | undefined;
+            const rawSchema = media?.['schema'] as Record<string, unknown> | undefined;
+            if (!rawSchema) continue;
+            // Pass the raw schema: an OpenAPI 3.1 `$ref` may carry sibling
+            // keywords (e.g. `properties`) that also contribute fields.
+            collectBodyFields(rawSchema, componentSchemas, opBodyFields, new Set(), collectTypes);
+          }
           // Check all JSON-like content types
           for (const [contentType, mediaObj] of Object.entries(content)) {
             if (!/json|octet|multipart|text\//i.test(contentType)) continue;
@@ -520,9 +532,6 @@ function extractOperations(
 
             // Resolve top-level $ref to get the actual schema (e.g. { $ref: '...Instruction' } → the Instruction schema)
             const schema = resolveSchemaRef(rawSchema, componentSchemas, `${method.toUpperCase()} ${pathStr} requestBody`);
-            // Pass the raw schema: an OpenAPI 3.1 `$ref` may carry sibling
-            // keywords (e.g. `properties`) that also contribute fields.
-            collectBodyFields(rawSchema, componentSchemas, opBodyFields, new Set(), collectTypes);
 
             const variants = (schema['oneOf'] || schema['anyOf']) as
               | Record<string, unknown>[]

@@ -552,6 +552,31 @@ describe('cli neutral facts (options.facts)', () => {
     expect(derived?.positionalFacts).toEqual([{ name: 'n', in: 'path', types: [] }]);
   });
 
+  it('collects body fields from every request body media type (form, xml, vendor types)', () => {
+    for (const ct of ['application/x-www-form-urlencoded', 'multipart/form-data', 'application/xml', 'application/vnd.custom']) {
+      const s = op1([{ name: 'id', in: 'path', schema: { type: 'string' } }], {
+        requestBody: { content: { [ct]: { schema: { type: 'object', properties: { f: { type: 'integer' } } } } } },
+        'x-cli': { positional: ['id', 'f'] },
+      });
+      expect(extractMetadata(s, {}, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts?.[1], ct)
+        .toEqual({ name: 'f', in: 'body', types: ['integer'] });
+    }
+  });
+
+  it('throws when a positional matches both a query parameter and a form field', () => {
+    const s = op1(
+      [
+        { name: 'id', in: 'path', schema: { type: 'string' } },
+        { name: 'n', in: 'query', schema: { type: 'string' } },
+      ],
+      {
+        requestBody: { content: { 'application/x-www-form-urlencoded': { schema: { type: 'object', properties: { n: { type: 'string' } } } } } },
+        'x-cli': { positional: ['id', 'n'] },
+      }
+    );
+    expect(() => extractMetadata(s, {}, 'h', undefined, { facts: true })).toThrow(/'n'.*ambiguous: it matches query, body/);
+  });
+
   it('rejects a non-boolean facts option', () => {
     for (const facts of ['false', 1, null]) {
       expect(() => computeCliNaming([], { facts } as never)).toThrow(/options\.facts: expected a boolean/);
