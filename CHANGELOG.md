@@ -1,3 +1,10 @@
+## [2.6.1](https://github.com/camunda/camunda-schema-bundler/compare/v2.6.0...v2.6.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **metadata:** collect body fields from every request media type ([#71](https://github.com/camunda/camunda-schema-bundler/issues/71)) ([5c951de](https://github.com/camunda/camunda-schema-bundler/commit/5c951deea6c2f5db50537857c89756cd1c2613c2)), closes [#70](https://github.com/camunda/camunda-schema-bundler/issues/70)
+
 # [2.6.0](https://github.com/camunda/camunda-schema-bundler/compare/v2.5.1...v2.6.0) (2026-12-01)
 
 
