@@ -282,6 +282,19 @@ describe('cli naming options', () => {
     expect(computeCliNaming([op('resetaClock', '/c')])[0]?.verb).toBe('reseta');
   });
 
+  it('a configured verb changes the split where the default would not', () => {
+    // The fallback takes the leading [a-z]+ run, so a verb containing digits is
+    // only recognised when configured: this case discriminates config from default.
+    const ops = [op('get2Widget', '/w')];
+    expect(computeCliNaming(ops, { verbs: ['get2'] })[0]).toMatchObject({ verb: 'get2', command: ['widget', 'get2'] });
+    const dflt = computeCliNaming(ops)[0];
+    expect(dflt?.verb).toBe('get');
+    expect(dflt?.command).not.toEqual(['widget', 'get2']);
+    // Longest configured verb wins over a shorter configured prefix.
+    expect(computeCliNaming([op('get2xWidget', '/w')], { verbs: ['get2', 'get2x'] })[0]?.verb).toBe('get2x');
+    expect(computeCliNaming([op('get2xWidget', '/w')], { verbs: ['get2'] })[0]?.verb).not.toBe('get2x');
+  });
+
   it('rejects an invalid verb list', () => {
     for (const verbs of [['Get'], [''], ['two words'], 'get' as unknown as string[]]) {
       expect(() => computeCliNaming([op('getX', '/x')], { verbs })).toThrow(CliNamingError);
