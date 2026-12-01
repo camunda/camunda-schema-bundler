@@ -467,7 +467,7 @@ function extractOperations(
         else if (pIn === 'query') queryParams.push({ name: pName, required: !!p['required'] });
         else continue;
         if (collectTypes) opInputTypes[`${pIn}:${pName}`] = schemaTypes(
-          p['schema'] as Record<string, unknown> | undefined,
+          parameterSchema(p, `${method.toUpperCase()} ${pathStr} parameter ${pName}`),
           componentSchemas,
           `${method.toUpperCase()} ${pathStr} parameter ${pName}`
         );
@@ -898,25 +898,89 @@ function conjunctiveUnions(
   return out;
 }
 
-/** Declared `type` values of a schema, following its `$ref` chain (throws on cycles or dangling refs). */
+/**
+ * Resolve a schema `$ref` for input-type/body-field collection: a named
+ * component (`#/components/schemas/<name>`) or a pointer into one
+ * (`#/components/schemas/<name>/properties/id`, as left in place by
+ * `allowComponentInteriorRefs`). Tokens are RFC 6901-decoded. Any other,
+ * dangling or non-object target throws, as does a cyclic chain.
+ */
+function followSchemaPointer(
+  ref: string,
+  chain: string[],
+  componentSchemas: Record<string, unknown>,
+  flag: string
+): Record<string, unknown> {
+  if (chain.includes(ref)) {
+    throw new Error(`Cyclic $ref chain while computing ${flag}: ${[...chain, ref].join(' -> ')}`);
+  }
+  const fail = (): never => {
+    throw new Error(
+      `$ref ${ref} does not resolve to a component schema (or a schema inside one) while ` +
+        `computing ${flag} (chain: ${[...chain, ref].join(' -> ')})`
+    );
+  };
+  if (!ref.startsWith(SCHEMA_REF_PREFIX)) fail();
+  let node: unknown = componentSchemas;
+  for (const raw of ref.slice(SCHEMA_REF_PREFIX.length).split('/')) {
+    let tok: string;
+    try {
+      tok = decodeURIComponent(raw);
+    } catch {
+      throw new Error(`Malformed percent-encoding in $ref '${ref}'`);
+    }
+    tok = tok.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (!node || typeof node !== 'object' || !Object.prototype.hasOwnProperty.call(node, tok)) fail();
+    node = (node as Record<string, unknown>)[tok];
+  }
+  if (!node || typeof node !== 'object' || Array.isArray(node)) fail();
+  return node as Record<string, unknown>;
+}
+
+/**
+ * Declared `type` values of a schema, through its `$ref` chain and every
+ * `allOf`/`oneOf`/`anyOf` member (throws on cyclic or dangling refs).
+ */
 function schemaTypes(
   start: Record<string, unknown> | undefined,
   componentSchemas: Record<string, unknown>,
   where: string
 ): string[] {
   const types = new Set<string>();
-  const chain: string[] = [];
-  let node = start;
-  while (node && typeof node === 'object') {
-    const t = node['type'];
+  const visit = (node: unknown, chain: string[]): void => {
+    if (!node || typeof node !== 'object') return;
+    const n = node as Record<string, unknown>;
+    const t = n['type'];
     if (typeof t === 'string') types.add(t);
     else if (Array.isArray(t)) for (const x of t) if (typeof x === 'string') types.add(x);
-    const ref = node['$ref'];
-    if (typeof ref !== 'string') break;
-    node = followSchemaRef(ref, chain, componentSchemas, `schema types of ${where}`);
-    chain.push(ref);
-  }
+    const ref = n['$ref'];
+    if (typeof ref === 'string') {
+      visit(followSchemaPointer(ref, chain, componentSchemas, `schema types of ${where}`), [...chain, ref]);
+    }
+    for (const key of ['allOf', 'oneOf', 'anyOf']) {
+      const list = n[key];
+      if (Array.isArray(list)) for (const m of list) visit(m, chain);
+    }
+  };
+  visit(start, []);
   return [...types].sort();
+}
+
+/**
+ * The schema of a parameter: its `schema`, or the schema of its single
+ * `content` media type. A `content` map without exactly one entry throws.
+ */
+function parameterSchema(p: Record<string, unknown>, where: string): Record<string, unknown> | undefined {
+  const content = p['content'];
+  if (content === undefined) return p['schema'] as Record<string, unknown> | undefined;
+  const entries = content && typeof content === 'object' ? Object.values(content as Record<string, unknown>) : [];
+  if (entries.length !== 1) {
+    throw new Error(`${where}: parameter content must have exactly one media type (got ${entries.length})`);
+  }
+  const media = entries[0];
+  return media && typeof media === 'object'
+    ? ((media as Record<string, unknown>)['schema'] as Record<string, unknown> | undefined)
+    : undefined;
 }
 
 /** Top-level properties (name → declared types) of a body schema, through $ref/allOf/oneOf/anyOf. */
@@ -932,7 +996,7 @@ function collectBodyFields(
   const ref = schema['$ref'];
   if (typeof ref === 'string') {
     // Follow the reference AND keep collecting this node's siblings below.
-    collectBodyFields(followSchemaRef(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting, collectTypes);
+    collectBodyFields(followSchemaPointer(ref, [], componentSchemas, 'body fields'), componentSchemas, out, visiting, collectTypes);
   }
   const props = schema['properties'];
   if (props && typeof props === 'object') {

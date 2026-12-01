@@ -405,6 +405,78 @@ describe('cli neutral facts (options.facts)', () => {
     };
     const op = extractMetadata(s, (s.components.schemas as Record<string, unknown>), 'h').operations[0];
     expect(op.cli).toBeDefined();
-    expect(() => extractMetadata(s, s.components.schemas, 'h', undefined, { facts: true })).toThrow(/schema types of/);
+    const withFacts = extractMetadata(s, s.components.schemas, 'h', undefined, { facts: true }).operations[0];
+    expect(withFacts.cli?.positionalFacts).toEqual([{ name: 'id', in: 'path', types: ['string'] }]);
+  });
+
+  const op1 = (parameters: unknown[], extra: Record<string, unknown> = {}, schemas: Record<string, unknown> = {}) => ({
+    components: { schemas },
+    paths: { '/w/{id}': { post: { operationId: 'postW', parameters, ...extra } } },
+  });
+
+  it('resolves interior component pointers and still throws on dangling ones', () => {
+    const schemas = { X: { type: 'object', properties: { y: { type: 'integer' } } } };
+    const ok = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/X/properties/y' } }], {}, schemas);
+    expect(extractMetadata(ok, schemas, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts)
+      .toEqual([{ name: 'id', in: 'path', types: ['integer'] }]);
+    const bad = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/X/properties/nope' } }], {}, schemas);
+    expect(() => extractMetadata(bad, schemas, 'h', undefined, { facts: true })).toThrow(/does not resolve/);
+  });
+
+  it('collects types through allOf/oneOf/anyOf in parameters and body fields, and throws on cycles', () => {
+    const schemas = { Scalar: { type: 'string' }, Num: { type: 'integer' }, A: { allOf: [{ $ref: '#/components/schemas/B' }] }, B: { $ref: '#/components/schemas/A' } };
+    const s = op1(
+      [
+        { name: 'id', in: 'path', schema: { allOf: [{ $ref: '#/components/schemas/Scalar' }] } },
+        { name: 'q', in: 'query', schema: { oneOf: [{ $ref: '#/components/schemas/Num' }, { anyOf: [{ type: 'null' }] }] } },
+      ],
+      {
+        requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { f: { allOf: [{ $ref: '#/components/schemas/Scalar' }] } } } } } },
+        'x-cli': { positional: ['id', 'q', 'f'] },
+      },
+      schemas
+    );
+    expect(extractMetadata(s, schemas, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts).toEqual([
+      { name: 'id', in: 'path', types: ['string'] },
+      { name: 'q', in: 'query', types: ['integer', 'null'] },
+      { name: 'f', in: 'body', types: ['string'] },
+    ]);
+    const cyc = op1([{ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/A' } }], {}, schemas);
+    expect(() => extractMetadata(cyc, schemas, 'h', undefined, { facts: true })).toThrow(/Cyclic/);
+  });
+
+  it('reads content-based parameter schemas and rejects a multi-entry content map', () => {
+    const s = op1(
+      [
+        { name: 'id', in: 'path', schema: { type: 'string' } },
+        { name: 'filter', in: 'query', content: { 'application/json': { schema: { type: 'object' } } } },
+      ],
+      { 'x-cli': { positional: ['id', 'filter'] } }
+    );
+    expect(extractMetadata(s, {}, 'h', undefined, { facts: true }).operations[0].cli?.positionalFacts?.[1])
+      .toEqual({ name: 'filter', in: 'query', types: ['object'] });
+    const bad = op1([{ name: 'id', in: 'path', content: { 'a/b': { schema: { type: 'string' } }, 'c/d': {} } }]);
+    expect(() => extractMetadata(bad, {}, 'h', undefined, { facts: true })).toThrow(/exactly one media type/);
+  });
+
+  it('throws on an explicit positional shared by several input locations', () => {
+    const base = { operationId: 'createX', method: 'post', path: '/x', pathParams: [] as string[] };
+    for (const [q, b] of [[['n'], ['n']]] as const) {
+      expect(() =>
+        computeCliNaming([{ ...base, queryParams: [...q], bodyFields: [...b], vendorExtensions: { 'x-cli': { positional: ['n'] } } }], { facts: true })
+      ).toThrow(/positional\/0: .*'n'.*ambiguous: it matches query, body/);
+    }
+    expect(() =>
+      computeCliNaming([{ ...base, path: '/x/{n}', pathParams: ['n'], queryParams: ['n'], vendorExtensions: { 'x-cli': { positional: ['n'] } } }], { facts: true })
+    ).toThrow(/ambiguous: it matches path, query/);
+    // A derived (path-template) positional keeps its path location.
+    const derived = computeCliNaming([{ ...base, operationId: 'getX', method: 'get', path: '/x/{n}', pathParams: ['n'], queryParams: ['n'] }], { facts: true })[0];
+    expect(derived?.positionalFacts).toEqual([{ name: 'n', in: 'path', types: [] }]);
+  });
+
+  it('rejects a non-boolean facts option', () => {
+    for (const facts of ['false', 1, null]) {
+      expect(() => computeCliNaming([], { facts } as never)).toThrow(/options\.facts: expected a boolean/);
+    }
   });
 });

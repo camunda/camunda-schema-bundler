@@ -322,6 +322,9 @@ export function computeCliNaming(
       `options.collisionFallback: expected 'operation-id' or 'error', got ${JSON.stringify(fallbackMode)}`
     );
   }
+  if (options.facts !== undefined && typeof options.facts !== 'boolean') {
+    throw new CliNamingError(`options.facts: expected a boolean, got ${JSON.stringify(options.facts)}`);
+  }
   const result: (OperationCli | null)[] = ops.map(() => null);
   interface Pending {
     op: CliNamingInput;
@@ -436,20 +439,36 @@ export function computeCliNaming(
       positional,
     };
     if (options.facts) {
-      result[p.index]!.positionalFacts = positional.map((name) => positionalFact(p.op, name));
+      result[p.index]!.positionalFacts = positional.map((name, i) =>
+        positionalFact(p.op, name, p.ext.positional.length ? i : undefined)
+      );
       result[p.index]!.bodyContentTypes = [...(p.op.bodyContentTypes ?? [])];
     }
   }
   return result;
 }
 
-/** Location (path, then query, then body) and declared types of one positional name. */
-function positionalFact(op: CliNamingInput, name: string): CliPositionalFact {
-  const loc: CliInputLocation = op.pathParams.includes(name)
-    ? 'path'
-    : (op.queryParams ?? []).includes(name)
-      ? 'query'
-      : 'body';
+/**
+ * Location and declared types of one positional name. A derived positional is
+ * always a path parameter. An explicit `x-cli.positional` name (index `explicitIndex`)
+ * must match exactly one input location; a name shared by several throws.
+ */
+function positionalFact(op: CliNamingInput, name: string, explicitIndex?: number): CliPositionalFact {
+  const locs: CliInputLocation[] = [];
+  if (op.pathParams.includes(name)) locs.push('path');
+  if ((op.queryParams ?? []).includes(name)) locs.push('query');
+  if ((op.bodyFields ?? []).includes(name)) locs.push('body');
+  let loc: CliInputLocation;
+  if (explicitIndex === undefined) {
+    loc = 'path';
+  } else if (locs.length === 1) {
+    loc = locs[0]!;
+  } else {
+    throw new CliNamingError(
+      `${pointer(op)}/x-cli/positional/${explicitIndex}: x-cli.positional name '${name}' of ${op.operationId} ` +
+        `is ambiguous: it matches ${locs.length ? locs.join(', ') : 'no input'} (rename one input so it binds to exactly one location)`
+    );
+  }
   const types = [...new Set(op.inputTypes?.[`${loc}:${name}`] ?? [])].sort(cmp);
   return { name, in: loc, types };
 }
