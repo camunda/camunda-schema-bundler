@@ -1,3 +1,10 @@
+# [2.7.0](https://github.com/camunda/camunda-schema-bundler/compare/v2.6.1...v2.7.0) (2026-12-12)
+
+
+### Features
+
+* add allowInlineTenantVariants for served cluster specs ([#74](https://github.com/camunda/camunda-schema-bundler/issues/74)) ([d766da6](https://github.com/camunda/camunda-schema-bundler/commit/d766da614571f6e3effdef88e08915d4508e4a81)), closes [#73](https://github.com/camunda/camunda-schema-bundler/issues/73)
+
 ## [2.6.1](https://github.com/camunda/camunda-schema-bundler/compare/v2.6.0...v2.6.1) (2026-12-01)
 
 
