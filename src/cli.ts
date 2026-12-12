@@ -26,6 +26,7 @@
  *   --allow-response-refs     Don't fail on surviving path-local $refs in responses
  *   --allow-interior-refs     Don't fail on $refs pointing inside a component schema
  *   --allow-ambiguous-inlines Don't fail on ambiguous inline schemas
+ *   --allow-inline-tenant-variants  List unnamed tenant union variants as inline:<opId>#<i>
  *   --help                    Show help
  */
 import path from 'node:path';
@@ -51,6 +52,7 @@ interface CliArgs {
   allowResponseRefs: boolean;
   allowInteriorRefs: boolean;
   allowAmbiguousInlines: boolean;
+  allowInlineTenantVariants: boolean;
   skipFetchIfExists: boolean;
   help: boolean;
   version: boolean;
@@ -66,6 +68,7 @@ function parseArgs(argv: string[]): CliArgs {
     allowResponseRefs: false,
     allowInteriorRefs: false,
     allowAmbiguousInlines: false,
+    allowInlineTenantVariants: false,
     skipFetchIfExists: false,
     help: false,
     version: false,
@@ -124,6 +127,9 @@ function parseArgs(argv: string[]): CliArgs {
       case '--allow-ambiguous-inlines':
         args.allowAmbiguousInlines = true;
         break;
+      case '--allow-inline-tenant-variants':
+        args.allowInlineTenantVariants = true;
+        break;
       case '--skip-fetch-if-exists':
         args.skipFetchIfExists = true;
         break;
@@ -175,6 +181,9 @@ Bundle options:
   --allow-response-refs     Don't fail on surviving path-local $refs in responses
   --allow-interior-refs     Don't fail on $refs pointing inside a component schema
   --allow-ambiguous-inlines Don't fail when inline schemas match multiple components
+  --allow-inline-tenant-variants  List inline union variants with an optional tenantId as
+                            'inline:<operationId>#<variantIndex>' instead of failing
+                            (for documents served by a cluster, which inline every $ref)
   --help, -h                Show this help
   --version, -v             Show version
 
@@ -281,6 +290,7 @@ async function main(): Promise<void> {
     allowPathLocalResponseRefs: args.allowResponseRefs,
     allowComponentInteriorRefs: args.allowInteriorRefs,
     allowAmbiguousInlines: args.allowAmbiguousInlines,
+    allowInlineTenantVariants: args.allowInlineTenantVariants,
   });
 
   console.log(

@@ -111,6 +111,7 @@ camunda-schema-bundler --version
 | `--allow-param-refs` | Don't fail on surviving path-local `$ref`s inside `parameters` arrays |
 | `--allow-response-refs` | Don't fail on surviving path-local `$ref`s used as `responses` map values |
 | `--allow-interior-refs` | Don't fail on `$ref`s that point inside a component schema (e.g. `#/components/schemas/Foo/allOf/0`) and cannot be retargeted to a named component |
+| `--allow-inline-tenant-variants` | Don't fail when an inline (unnamed) `oneOf`/`anyOf` request-body variant carries an optional `tenantId`; list it in `optionalTenantIdInBodyVariants` as `inline:<operationId>#<variantIndex>` instead. Needed for the document a running cluster serves, which inlines every `$ref` ([#73](https://github.com/camunda/camunda-schema-bundler/issues/73)). |
 | **General** | |
 | `--help`, `-h` | Show help |
 | `--version`, `-v` | Show version |

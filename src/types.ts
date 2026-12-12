@@ -66,6 +66,9 @@ export interface FetchAndBundleOptions {
   /** If true, allow ambiguous inline schemas that match multiple component schemas. */
   allowAmbiguousInlines?: boolean;
 
+  /** See `BundleOptions.allowInlineTenantVariants`. */
+  allowInlineTenantVariants?: boolean;
+
   /** Options for the per-operation `cli` naming. See `BundleOptions.cliNaming`. */
   cliNaming?: CliNamingOptions;
 
@@ -153,6 +156,22 @@ export interface BundleOptions {
    * schemas without failing. Default: false (fail-fast).
    */
   allowAmbiguousInlines?: boolean;
+
+  /**
+   * If true, an inline (unnamed) `oneOf`/`anyOf` request-body variant that
+   * carries an optional `tenantId` is listed in
+   * `optionalTenantIdInBodyVariants` as the placeholder
+   * `inline:<operationId>#<variantIndex>` instead of failing. Needed for
+   * documents served by a running cluster, which inline every `$ref`.
+   * Default: false (fail-fast).
+   */
+  allowInlineTenantVariants?: boolean;
+}
+
+/** Options for `extractMetadata`. */
+export interface ExtractMetadataOptions {
+  /** See `BundleOptions.allowInlineTenantVariants`. */
+  allowInlineTenantVariants?: boolean;
 }
 
 export interface BundleResult {
@@ -340,6 +359,10 @@ export interface OperationSummary {
    *
    * An SDK injects the default tenant when `optionalTenantIdInBody` is true,
    * or when the body it sends is one of these variants. Empty when none.
+   *
+   * With `allowInlineTenantVariants`, an inline (unnamed) union variant is
+   * listed as the placeholder `inline:<operationId>#<variantIndex>` (index
+   * into its `oneOf`/`anyOf` array) so the list stays non-empty.
    */
   optionalTenantIdInBodyVariants: string[];
 
