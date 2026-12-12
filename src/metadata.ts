@@ -21,6 +21,7 @@ import type {
   DeprecatedEnumSchemaEntry,
   DeprecatedEnumMemberEntry,
   SemanticProviderEntry,
+  ExtractMetadataOptions,
 } from './types.js';
 import { computeCliNaming, type CliNamingOptions } from './cli-naming.js';
 
@@ -34,7 +35,8 @@ export function extractMetadata(
   schemas: Record<string, unknown>,
   specHash: string,
   sourceFileByOp?: Map<string, string>,
-  cliNaming?: CliNamingOptions
+  cliNaming?: CliNamingOptions,
+  options: ExtractMetadataOptions = {}
 ): SpecMetadata {
   const semanticKeys = extractSemanticKeys(schemas);
   const unions = extractUnions(schemas);
@@ -42,7 +44,8 @@ export function extractMetadata(
   const { eventuallyConsistentOps, operations, bodyFields, inputTypes } = extractOperations(
     spec,
     sourceFileByOp,
-    !!cliNaming?.facts
+    !!cliNaming?.facts,
+    !!options.allowInlineTenantVariants
   );
   const cliByOp = computeCliNaming(
     operations.map((op, i) => ({
@@ -383,7 +386,8 @@ function extractOperations(
   spec: Record<string, unknown>,
   sourceFileByOp?: Map<string, string>,
   /** Resolve declared input schema types (only needed for `cliNaming.facts`). */
-  collectTypes = false
+  collectTypes = false,
+  allowInlineTenantVariants = false
 ): {
   eventuallyConsistentOps: EventuallyConsistentOp[];
   operations: OperationSummary[];
@@ -553,7 +557,7 @@ function extractOperations(
             if (hasOptionalTenantId(schema, componentSchemas)) {
               optionalTenantIdInBody = true;
             }
-            for (const v of tenantIdVariants(rawSchema, componentSchemas, operationId)) {
+            for (const v of tenantIdVariants(rawSchema, componentSchemas, operationId, allowInlineTenantVariants)) {
               if (!optionalTenantIdInBodyVariants.includes(v)) optionalTenantIdInBodyVariants.push(v);
             }
             if (
@@ -676,11 +680,16 @@ function extractOperations(
  * Throws when a schema that carries an optional `tenantId` has no component
  * name (inline variant or inline body): it cannot be listed, and dropping it
  * would silently skip default-tenant injection in the SDKs.
+ *
+ * With `allowInlineTenantVariants`, an inline union variant is listed as the
+ * placeholder `inline:<operationId>#<variantIndex>` instead of throwing, so the
+ * list stays non-empty and SDKs keep injecting the default tenant.
  */
 function tenantIdVariants(
   rawSchema: Record<string, unknown>,
   componentSchemas: Record<string, unknown>,
-  operationId: string
+  operationId: string,
+  allowInlineTenantVariants = false
 ): string[] {
   // Evaluate the raw body schema so OpenAPI 3.1 constraints beside a
   // top-level $ref (e.g. `{ $ref: ById, required: [tenantId] }`) still apply.
@@ -717,7 +726,7 @@ function tenantIdVariants(
   const perUnion: string[][] = [];
   for (const { key, branches } of unions) {
     const out: string[] = [];
-    for (const branch of branches) {
+    for (const [index, branch] of branches.entries()) {
       if (!branch || typeof branch !== 'object') {
         throw new Error(
           `Operation ${operationId}: request body ${key} has a non-object variant ` +
@@ -729,11 +738,14 @@ function tenantIdVariants(
       // enclosing constraint (wrapper, alias, allOf siblings) still applies.
       const pin = { branches, branch: b };
       if (!hasOptionalTenantId(schema, componentSchemas, 'tenantId', flag, pin)) continue;
-      const name = refName(b);
+      let name = refName(b);
+      if (!name && allowInlineTenantVariants) name = `inline:${operationId}#${index}`;
       if (!name) {
         throw new Error(
           `Operation ${operationId}: inline ${key} variant of the request body carries ` +
-            `an optional tenantId but has no component schema name to list in ${flag}`
+            `an optional tenantId but has no component schema name to list in ${flag}. ` +
+            `Set allowInlineTenantVariants (--allow-inline-tenant-variants) to list it ` +
+            `as 'inline:${operationId}#${index}' instead`
         );
       }
       if (!out.includes(name)) out.push(name);

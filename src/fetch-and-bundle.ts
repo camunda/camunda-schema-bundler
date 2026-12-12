@@ -42,5 +42,6 @@ export async function fetchAndBundle(
     allowComponentInteriorRefs: options.allowComponentInteriorRefs,
     cliNaming: options.cliNaming,
     allowAmbiguousInlines: options.allowAmbiguousInlines,
+    allowInlineTenantVariants: options.allowInlineTenantVariants,
   });
 }
