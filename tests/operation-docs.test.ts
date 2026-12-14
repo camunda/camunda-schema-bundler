@@ -177,4 +177,47 @@ describe('operation parameter docs and component schemas (#75)', () => {
       })
     ).toThrow(/exactly one media type/);
   });
+
+  it('throws on an interior pointer ref whose target is missing although the root exists', () => {
+    expect(
+      withParam({ name: 'q', in: 'query', schema: { $ref: '#/components/schemas/Page/properties/missing' } })
+    ).toThrow(/Page\/properties\/missing/);
+  });
+
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
+    'publishes a component named %s (no prototype collision)',
+    (name) => {
+      const extra = JSON.parse(`{"${name}": {"type": "string"}}`) as Record<string, unknown>;
+      const m = withParam({ name: 'q', in: 'query', schema: { $ref: `#/components/schemas/${name}` } }, extra)();
+      expect(Object.prototype.hasOwnProperty.call(m.schemas, name)).toBe(true);
+      expect((m.schemas as Record<string, { type: string }>)[name].type).toBe('string');
+    }
+  );
+
+  it.each(['constructor', '__proto__'])('throws on a dangling ref to a component named %s', (name) => {
+    expect(withParam({ name: 'q', in: 'query', schema: { $ref: `#/components/schemas/${name}` } })).toThrow(
+      new RegExp(`'${name}' does not resolve`)
+    );
+  });
+
+  it.each([
+    ['example', { example: { $ref: '#/components/schemas/NotReal' } }],
+    ['default', { default: { $ref: '#/components/schemas/NotReal' } }],
+    ['enum', { enum: [{ $ref: '#/components/schemas/NotReal' }] }],
+    ['const', { const: { $ref: '#/components/schemas/NotReal' } }],
+    ['examples', { examples: [{ $ref: '#/components/schemas/NotReal' }] }],
+    ['x- extension', { 'x-meta': { $ref: '#/components/schemas/NotReal' } }],
+  ])('ignores $ref-shaped literal payload in %s', (_l, literal) => {
+    const m = withParam({ name: 'q', in: 'query', schema: { type: 'object', ...literal } })();
+    expect(m.schemas['NotReal']).toBeUndefined();
+  });
+
+  it('still follows refs in properties named like literal keywords', () => {
+    const m = withParam({
+      name: 'q',
+      in: 'query',
+      schema: { type: 'object', properties: { example: { $ref: '#/components/schemas/Page' } } },
+    })();
+    expect(m.schemas['Page']).toBeDefined();
+  });
 });

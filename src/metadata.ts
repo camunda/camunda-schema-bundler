@@ -1036,6 +1036,12 @@ function parameterDoc(
   return doc;
 }
 
+/** Schema keywords whose value is literal instance data, never a reference. */
+const SCHEMA_LITERAL_KEYS = new Set(['example', 'examples', 'default', 'enum', 'const']);
+
+/** Schema keywords whose value maps user-chosen names to subschemas. */
+const SCHEMA_NAME_MAP_KEYS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
+
 /**
  * The transitive closure of component schemas referenced by operations
  * (request/response bodies, request-body union variants, parameter schemas),
@@ -1047,13 +1053,42 @@ function collectReferencedSchemas(
   operations: OperationSummary[],
   componentSchemas: Record<string, unknown>
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  // Null-prototype maps: legal component names such as `constructor` or
+  // `__proto__` must not collide with inherited Object.prototype members.
+  const out = new Map<string, unknown>();
   const queue: Array<{ name: string; where: string }> = [];
   const enqueue = (name: string | undefined, where: string): void => {
-    if (name !== undefined && !(name in out)) {
-      out[name] = undefined;
+    if (name !== undefined && !out.has(name)) {
+      out.set(name, undefined);
       queue.push({ name, where });
     }
+  };
+  const followRef = (ref: string, where: string): void => {
+    if (!ref.startsWith(SCHEMA_REF_PREFIX)) return;
+    let fragment: string;
+    try {
+      fragment = decodeURIComponent(ref.slice(SCHEMA_REF_PREFIX.length));
+    } catch {
+      throw new Error(`${where}: malformed percent-encoding in $ref '${ref}'`);
+    }
+    const root = fragment.split('/')[0].replace(/~1/g, '/').replace(/~0/g, '~');
+    if (fragment.includes('/')) {
+      // Interior pointer (`#/components/schemas/X/properties/y`): validate the
+      // whole pointer, then publish it by including its root component X.
+      try {
+        followSchemaPointer(ref, [], componentSchemas, 'referenced component schemas');
+      } catch (e) {
+        throw new Error(`${where}: ${(e as Error).message}`);
+      }
+    }
+    enqueue(root, where);
+  };
+  // Schema-aware walk: literal payloads (example, default, enum, const,
+  // schema-level examples, x- extensions) are instance data, never refs;
+  // keyword maps whose keys are user-chosen names hold schemas as values.
+  const scanMap = (node: unknown, where: string): void => {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+    for (const v of Object.values(node as Record<string, unknown>)) scan(v, where);
   };
   const scan = (node: unknown, where: string): void => {
     if (Array.isArray(node)) {
@@ -1062,18 +1097,12 @@ function collectReferencedSchemas(
     }
     if (!node || typeof node !== 'object') return;
     for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-      if (k === '$ref' && typeof v === 'string') {
-        if (v.startsWith(SCHEMA_REF_PREFIX)) {
-          // Interior pointers (`#/components/schemas/X/properties/y`) are
-          // published by including their root component X.
-          let fragment: string;
-          try {
-            fragment = decodeURIComponent(v.slice(SCHEMA_REF_PREFIX.length));
-          } catch {
-            throw new Error(`${where}: malformed percent-encoding in $ref '${v}'`);
-          }
-          enqueue(fragment.split('/')[0].replace(/~1/g, '/').replace(/~0/g, '~'), where);
-        }
+      if (k === '$ref') {
+        if (typeof v === 'string') followRef(v, where);
+      } else if (k.startsWith('x-') || SCHEMA_LITERAL_KEYS.has(k)) {
+        continue;
+      } else if (SCHEMA_NAME_MAP_KEYS.has(k)) {
+        scanMap(v, where);
       } else {
         scan(v, where);
       }
@@ -1092,10 +1121,14 @@ function collectReferencedSchemas(
       throw new Error(`${where}: $ref to component schema '${name}' does not resolve`);
     }
     const schema = structuredClone(componentSchemas[name]);
-    out[name] = schema;
+    out.set(name, schema);
     scan(schema, `component schema ${name}`);
   }
-  return Object.fromEntries(Object.keys(out).sort().map((k) => [k, out[k]]));
+  const result: Record<string, unknown> = Object.create(null);
+  for (const k of [...out.keys()].sort()) {
+    Object.defineProperty(result, k, { value: out.get(k), enumerable: true, writable: true, configurable: true });
+  }
+  return result;
 }
 
 /**
