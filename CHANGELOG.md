@@ -1,3 +1,10 @@
+# [2.8.0](https://github.com/camunda/camunda-schema-bundler/compare/v2.7.0...v2.8.0) (2026-12-14)
+
+
+### Features
+
+* **metadata:** publish parameter docs and component schemas ([#76](https://github.com/camunda/camunda-schema-bundler/issues/76)) ([4e6a67a](https://github.com/camunda/camunda-schema-bundler/commit/4e6a67a5188b965f6eaa1b6bb4560446bd87a868)), closes [#75](https://github.com/camunda/camunda-schema-bundler/issues/75)
+
 # [2.7.0](https://github.com/camunda/camunda-schema-bundler/compare/v2.6.1...v2.7.0) (2026-12-12)
 
 
