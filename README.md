@@ -296,6 +296,23 @@ The `sourceFile`, `requestBodyContentTypes`, `requestBodySchemaRef`,
 were added in `spec-metadata.json` schemaVersion `2.0.0`. Together they
 remove the need to read `endpoint-map.json` and join on `"METHOD /path"`.
 
+### Parameter docs and component schemas
+
+Since schemaVersion `2.2.0`:
+
+- every operation carries `parameters`: one entry per path and query
+  parameter with `name`, `in` (`path` | `query`), `required`, and, when
+  declared, `description`, `example`, `examples`, and `schema`. Query entries
+  in `queryParams` carry the same documentation fields.
+- the top-level `schemas` map holds the component schemas (deep copies, `$ref`s
+  intact) for the transitive closure of every `requestBodySchemaRef`,
+  `successResponseSchemaRef`, request-body union variant, and parameter schema
+  `$ref`. Every `#/components/schemas/<name>` ref inside it resolves within the
+  map, so a CLI can list request-body fields as flags or render a response
+  field tree without vendoring the spec. Recursive schemas stay as `$ref`s, so
+  walkers must track visited names. A dangling ref makes extraction throw.
+  `integrity.totalSchemas` counts the entries.
+
 ### CLI command naming (`cli`)
 
 Since schemaVersion `2.1.0` every operation carries a `cli` key: a

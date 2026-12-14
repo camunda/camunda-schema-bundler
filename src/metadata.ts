@@ -17,6 +17,7 @@ import type {
   EventuallyConsistentOp,
   OperationSummary,
   OperationQueryParam,
+  OperationParameterDoc,
   SchemaConstraints,
   DeprecatedEnumSchemaEntry,
   DeprecatedEnumMemberEntry,
@@ -62,9 +63,12 @@ export function extractMetadata(
   });
   const deprecatedEnumMembers = extractDeprecatedEnumMembers(schemas);
   const semanticProviders = extractSemanticProviders(schemas);
+  const specComponentSchemas = ((spec['components'] as Record<string, unknown> | undefined)?.['schemas'] ??
+    {}) as Record<string, unknown>;
+  const publishedSchemas = collectReferencedSchemas(operations, specComponentSchemas);
 
   return {
-    schemaVersion: '2.1.0',
+    schemaVersion: '2.2.0',
     specHash,
     semanticKeys: semanticKeys.sort((a, b) => a.name.localeCompare(b.name)),
     unions: unions.sort((a, b) => a.name.localeCompare(b.name)),
@@ -73,6 +77,7 @@ export function extractMetadata(
     operations,
     deprecatedEnumMembers: deprecatedEnumMembers.sort((a, b) => a.schemaName.localeCompare(b.schemaName)),
     semanticProviders: semanticProviders.sort((a, b) => a.schemaName.localeCompare(b.schemaName)),
+    schemas: publishedSchemas,
     integrity: {
       totalSemanticKeys: semanticKeys.length,
       totalUnions: unions.length,
@@ -80,6 +85,7 @@ export function extractMetadata(
       totalEventuallyConsistent: eventuallyConsistentOps.length,
       totalDeprecatedEnumSchemas: deprecatedEnumMembers.length,
       totalSemanticProviders: semanticProviders.length,
+      totalSchemas: Object.keys(publishedSchemas).length,
     },
   };
 }
@@ -463,13 +469,16 @@ function extractOperations(
       const opInputTypes: Record<string, string[]> = {};
       const pathParams: string[] = [];
       const queryParams: OperationQueryParam[] = [];
+      const parameters: OperationParameterDoc[] = [];
       for (const p of rawParams) {
         const pIn = p['in'] as string | undefined;
         const pName = p['name'] as string | undefined;
         if (!pName) continue;
+        if (pIn !== 'path' && pIn !== 'query') continue;
+        const doc = parameterDoc(p, pName, `${method.toUpperCase()} ${pathStr} parameter ${pName}`);
+        parameters.push({ name: pName, in: pIn, ...doc });
         if (pIn === 'path') pathParams.push(pName);
-        else if (pIn === 'query') queryParams.push({ name: pName, required: !!p['required'] });
-        else continue;
+        else queryParams.push({ name: pName, ...doc });
         if (collectTypes) opInputTypes[`${pIn}:${pName}`] = schemaTypes(
           parameterSchema(p, `${method.toUpperCase()} ${pathStr} parameter ${pName}`),
           componentSchemas,
@@ -646,6 +655,7 @@ function extractOperations(
         bodyOnly,
         pathParams,
         queryParams,
+        parameters,
         requestBodyUnionRefs,
         optionalTenantIdInBody,
         optionalTenantIdInBodyVariants,
@@ -1003,6 +1013,122 @@ function schemaTypes(
   };
   visit(start, []);
   return [...types].sort();
+}
+
+/** Documentation fields of a resolved path/query parameter (deep-cloned). */
+function parameterDoc(
+  p: Record<string, unknown>,
+  name: string,
+  where: string
+): Omit<OperationQueryParam, 'name'> {
+  const doc: Omit<OperationQueryParam, 'name'> = { required: !!p['required'] };
+  if (typeof p['description'] === 'string') doc.description = p['description'];
+  if (p['example'] !== undefined) doc.example = structuredClone(p['example']);
+  const examples = p['examples'];
+  if (examples !== undefined) {
+    if (!examples || typeof examples !== 'object' || Array.isArray(examples)) {
+      throw new Error(`${where}: parameter '${name}' examples must be an object map`);
+    }
+    doc.examples = structuredClone(examples) as Record<string, unknown>;
+  }
+  const schema = parameterSchema(p, where);
+  if (schema !== undefined) doc.schema = structuredClone(schema);
+  return doc;
+}
+
+/** Schema keywords whose value is literal instance data, never a reference. */
+const SCHEMA_LITERAL_KEYS = new Set(['example', 'examples', 'default', 'enum', 'const']);
+
+/** Schema keywords whose value maps user-chosen names to subschemas. */
+const SCHEMA_NAME_MAP_KEYS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
+
+/**
+ * The transitive closure of component schemas referenced by operations
+ * (request/response bodies, request-body union variants, parameter schemas),
+ * deep-cloned with `$ref`s intact. Throws on a `#/components/schemas/` ref
+ * that does not resolve: publishing a dangling ref would break consumers that
+ * walk the field tree.
+ */
+function collectReferencedSchemas(
+  operations: OperationSummary[],
+  componentSchemas: Record<string, unknown>
+): Record<string, unknown> {
+  // Null-prototype maps: legal component names such as `constructor` or
+  // `__proto__` must not collide with inherited Object.prototype members.
+  const out = new Map<string, unknown>();
+  const queue: Array<{ name: string; where: string }> = [];
+  const enqueue = (name: string | undefined, where: string): void => {
+    if (name !== undefined && !out.has(name)) {
+      out.set(name, undefined);
+      queue.push({ name, where });
+    }
+  };
+  const followRef = (ref: string, where: string): void => {
+    if (!ref.startsWith(SCHEMA_REF_PREFIX)) return;
+    let fragment: string;
+    try {
+      fragment = decodeURIComponent(ref.slice(SCHEMA_REF_PREFIX.length));
+    } catch {
+      throw new Error(`${where}: malformed percent-encoding in $ref '${ref}'`);
+    }
+    const root = fragment.split('/')[0].replace(/~1/g, '/').replace(/~0/g, '~');
+    if (fragment.includes('/')) {
+      // Interior pointer (`#/components/schemas/X/properties/y`): validate the
+      // whole pointer, then publish it by including its root component X.
+      try {
+        followSchemaPointer(ref, [], componentSchemas, 'referenced component schemas');
+      } catch (e) {
+        throw new Error(`${where}: ${(e as Error).message}`);
+      }
+    }
+    enqueue(root, where);
+  };
+  // Schema-aware walk: literal payloads (example, default, enum, const,
+  // schema-level examples, x- extensions) are instance data, never refs;
+  // keyword maps whose keys are user-chosen names hold schemas as values.
+  const scanMap = (node: unknown, where: string): void => {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+    for (const v of Object.values(node as Record<string, unknown>)) scan(v, where);
+  };
+  const scan = (node: unknown, where: string): void => {
+    if (Array.isArray(node)) {
+      for (const n of node) scan(n, where);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (k === '$ref') {
+        if (typeof v === 'string') followRef(v, where);
+      } else if (k.startsWith('x-') || SCHEMA_LITERAL_KEYS.has(k)) {
+        continue;
+      } else if (SCHEMA_NAME_MAP_KEYS.has(k)) {
+        scanMap(v, where);
+      } else {
+        scan(v, where);
+      }
+    }
+  };
+  for (const op of operations) {
+    const where = `${op.method.toUpperCase()} ${op.path}`;
+    enqueue(op.requestBodySchemaRef, `${where} requestBody`);
+    enqueue(op.successResponseSchemaRef, `${where} response`);
+    for (const r of op.requestBodyUnionRefs) enqueue(r, `${where} requestBody union`);
+    for (const p of op.parameters) scan(p.schema, `${where} parameter ${p.name}`);
+  }
+  while (queue.length > 0) {
+    const { name, where } = queue.shift()!;
+    if (!Object.prototype.hasOwnProperty.call(componentSchemas, name)) {
+      throw new Error(`${where}: $ref to component schema '${name}' does not resolve`);
+    }
+    const schema = structuredClone(componentSchemas[name]);
+    out.set(name, schema);
+    scan(schema, `component schema ${name}`);
+  }
+  const result: Record<string, unknown> = Object.create(null);
+  for (const k of [...out.keys()].sort()) {
+    Object.defineProperty(result, k, { value: out.get(k), enumerable: true, writable: true, configurable: true });
+  }
+  return result;
 }
 
 /**
