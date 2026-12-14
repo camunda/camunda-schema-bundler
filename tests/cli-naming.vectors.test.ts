@@ -66,7 +66,7 @@ describe('extractMetadata emits cli', () => {
 
   it('sets cli on every operation (null when no command)', () => {
     const meta = extractMetadata(spec, {}, 'h');
-    expect(meta.schemaVersion).toBe('2.1.0');
+    expect(meta.schemaVersion).toBe('2.2.0');
     const byId = Object.fromEntries(meta.operations.map((o) => [o.operationId, o.cli]));
     expect(byId).toEqual({
       pinClock: { resource: 'clock', verb: 'pin', command: ['clock', 'pin'], aliases: [], audience: 'public', positional: [] },

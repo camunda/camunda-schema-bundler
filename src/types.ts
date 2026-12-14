@@ -257,6 +257,16 @@ export interface SpecMetadata {
   /** Schemas annotated with x-semantic-provider (result schemas with identity fields). */
   semanticProviders: SemanticProviderEntry[];
 
+  /**
+   * Component schemas (deep-cloned, `$ref`s left intact) keyed by name: the
+   * transitive closure of every schema referenced by an operation's
+   * `requestBodySchemaRef`, `successResponseSchemaRef`, request-body union
+   * variants, or parameter schemas. Every `#/components/schemas/<name>` ref
+   * inside resolves within this map, so consumers can walk request/response
+   * field trees (cycle-safe: recursion stays a `$ref`). Since 2.2.0.
+   */
+  schemas: Record<string, unknown>;
+
   /** Integrity counters for validation. */
   integrity: {
     totalSemanticKeys: number;
@@ -265,6 +275,8 @@ export interface SpecMetadata {
     totalEventuallyConsistent: number;
     totalDeprecatedEnumSchemas: number;
     totalSemanticProviders: number;
+    /** Number of entries in `schemas` (since 2.2.0). */
+    totalSchemas: number;
   };
 }
 
@@ -339,6 +351,14 @@ export interface OperationSummary {
 
   /** Query parameters with required flag. */
   queryParams: OperationQueryParam[];
+
+  /**
+   * Documentation for every path and query parameter, in declaration order
+   * (path-item parameters first, operation overrides applied). Since
+   * schemaVersion 2.2.0. Any `$ref` in `schema` resolves against the
+   * top-level `SpecMetadata.schemas` map.
+   */
+  parameters: OperationParameterDoc[];
 
   /** For union request bodies: the $ref target schema names. */
   requestBodyUnionRefs: string[];
@@ -422,6 +442,18 @@ export interface OperationSummary {
 export interface OperationQueryParam {
   name: string;
   required: boolean;
+  /** Parameter description (since 2.2.0). */
+  description?: string;
+  /** Parameter `example` (since 2.2.0). */
+  example?: unknown;
+  /** Parameter `examples` map (since 2.2.0). */
+  examples?: Record<string, unknown>;
+  /** Parameter schema, deep-cloned; `$ref`s resolve against `SpecMetadata.schemas` (since 2.2.0). */
+  schema?: Record<string, unknown>;
+}
+
+export interface OperationParameterDoc extends OperationQueryParam {
+  in: 'path' | 'query';
 }
 
 export interface SchemaConstraints {
