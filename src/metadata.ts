@@ -1015,10 +1015,6 @@ function schemaTypes(
   return [...types].sort();
 }
 
-/**
- * The schema of a parameter: its `schema`, or the schema of its single
- * `content` media type. A `content` map without exactly one entry throws.
- */
 /** Documentation fields of a resolved path/query parameter (deep-cloned). */
 function parameterDoc(
   p: Record<string, unknown>,
@@ -1102,6 +1098,10 @@ function collectReferencedSchemas(
   return Object.fromEntries(Object.keys(out).sort().map((k) => [k, out[k]]));
 }
 
+/**
+ * The schema of a parameter: its `schema`, or the schema of its single
+ * `content` media type. A `content` map without exactly one entry throws.
+ */
 function parameterSchema(p: Record<string, unknown>, where: string): Record<string, unknown> | undefined {
   const content = p['content'];
   if (content === undefined) return p['schema'] as Record<string, unknown> | undefined;

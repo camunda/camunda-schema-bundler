@@ -126,4 +126,55 @@ describe('operation parameter docs and component schemas (#75)', () => {
       extractMetadata(bad, (bad.components as { schemas: Record<string, unknown> }).schemas, 'h')
     ).toThrow(/Missing/);
   });
+
+  function withParam(param: Record<string, unknown>, extraSchemas: Record<string, unknown> = {}) {
+    const s = makeSpec(extraSchemas);
+    const post = (s.paths as Record<string, Record<string, { parameters: unknown[] }>>)['/things/{thingKey}/search'].post;
+    post.parameters = [param];
+    return () => extractMetadata(s, (s.components as { schemas: Record<string, unknown> }).schemas, 'h');
+  }
+
+  it.each([['a string', 'nope'], ['an array', [1]]])('throws when parameter examples is %s', (_l, examples) => {
+    expect(withParam({ name: 'q', in: 'query', examples, schema: { type: 'string' } })).toThrow(
+      /parameter 'q' examples must be an object map/
+    );
+  });
+
+  it('throws on malformed percent-encoding in a schema $ref', () => {
+    expect(withParam({ name: 'q', in: 'query', schema: { $ref: '#/components/schemas/Bad%ZZ' } })).toThrow(
+      /malformed percent-encoding/
+    );
+  });
+
+  it('publishes the root component of an interior pointer ref', () => {
+    const m = withParam({ name: 'q', in: 'query', schema: { $ref: '#/components/schemas/Page/properties/limit' } })();
+    expect(m.schemas['Page']).toBeDefined();
+  });
+
+  it('throws on an interior pointer ref whose root component is missing', () => {
+    expect(withParam({ name: 'q', in: 'query', schema: { $ref: '#/components/schemas/Gone/properties/x' } })).toThrow(
+      /Gone/
+    );
+  });
+
+  it('takes a content-based parameter schema from its single media type', () => {
+    const m = withParam({
+      name: 'q',
+      in: 'query',
+      content: { 'application/json': { schema: { $ref: '#/components/schemas/Page' } } },
+    })();
+    const o = m.operations.find((x) => x.operationId === 'searchThings')!;
+    expect(o.parameters.find((x) => x.name === 'q')!.schema).toEqual({ $ref: '#/components/schemas/Page' });
+    expect(m.schemas['Page']).toBeDefined();
+  });
+
+  it('throws on a content-based parameter with multiple media types', () => {
+    expect(
+      withParam({
+        name: 'q',
+        in: 'query',
+        content: { 'application/json': { schema: {} }, 'text/plain': { schema: {} } },
+      })
+    ).toThrow(/exactly one media type/);
+  });
 });
