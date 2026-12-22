@@ -449,7 +449,8 @@ export interface OperationQueryParam {
   /** Parameter `examples` map (since 2.2.0). */
   examples?: Record<string, unknown>;
   /** Parameter schema, deep-cloned; `$ref`s resolve against `SpecMetadata.schemas` (since 2.2.0). */
-  schema?: Record<string, unknown>;
+  /** OpenAPI 3.1 boolean schemas (`true`/`false`) are kept as booleans. */
+  schema?: Record<string, unknown> | boolean;
 }
 
 export interface OperationParameterDoc extends OperationQueryParam {
