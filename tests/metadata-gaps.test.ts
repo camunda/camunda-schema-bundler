@@ -39,6 +39,15 @@ describe('metadata gaps (#77)', () => {
     );
   });
 
+  it('throws on a non-string override deeper in the chain even when a closer override exists', () => {
+    expect(() =>
+      run([{ $ref: '#/components/parameters/Alias', description: 'Local' }], {
+        Alias: { $ref: '#/components/parameters/Key', description: 3 },
+        Key: shared,
+      })
+    ).toThrow(/description override must be a string/);
+  });
+
   it('keeps boolean schemas as booleans', () => {
     const op = run([
       { name: 'any', in: 'query', schema: true },

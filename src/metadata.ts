@@ -850,7 +850,9 @@ function resolveParameterRefChain(
 ): Record<string, unknown> {
   const resolved = resolveComponentRefChain(raw, componentParameters, PARAMETER_REF_PREFIX, 'parameter', where)!;
   // OpenAPI 3.1 Reference Objects may override `description`; the reference
-  // closest to the use site wins.
+  // closest to the use site wins. Every override in the chain is validated,
+  // not only the winning one, so a malformed deeper override still throws.
+  let override: string | undefined;
   let node = raw;
   while (node && typeof node === 'object' && typeof node['$ref'] === 'string') {
     const d = node['description'];
@@ -858,13 +860,13 @@ function resolveParameterRefChain(
       if (typeof d !== 'string') {
         throw new Error(`${where}: parameter $ref '${String(node['$ref'])}' description override must be a string`);
       }
-      return { ...resolved, description: d };
+      if (override === undefined) override = d;
     }
     const ref = node['$ref'] as string;
     const name = decodeComponentRefName(ref, PARAMETER_REF_PREFIX);
     node = name !== undefined ? (componentParameters[name] as Record<string, unknown> | undefined) : undefined;
   }
-  return resolved;
+  return override === undefined ? resolved : { ...resolved, description: override };
 }
 
 /**
