@@ -848,7 +848,25 @@ function resolveParameterRefChain(
   componentParameters: Record<string, unknown>,
   where: string
 ): Record<string, unknown> {
-  return resolveComponentRefChain(raw, componentParameters, PARAMETER_REF_PREFIX, 'parameter', where)!;
+  const resolved = resolveComponentRefChain(raw, componentParameters, PARAMETER_REF_PREFIX, 'parameter', where)!;
+  // OpenAPI 3.1 Reference Objects may override `description`; the reference
+  // closest to the use site wins. Every override in the chain is validated,
+  // not only the winning one, so a malformed deeper override still throws.
+  let override: string | undefined;
+  let node = raw;
+  while (node && typeof node === 'object' && typeof node['$ref'] === 'string') {
+    const d = node['description'];
+    if (d !== undefined) {
+      if (typeof d !== 'string') {
+        throw new Error(`${where}: parameter $ref '${String(node['$ref'])}' description override must be a string`);
+      }
+      if (override === undefined) override = d;
+    }
+    const ref = node['$ref'] as string;
+    const name = decodeComponentRefName(ref, PARAMETER_REF_PREFIX);
+    node = name !== undefined ? (componentParameters[name] as Record<string, unknown> | undefined) : undefined;
+  }
+  return override === undefined ? resolved : { ...resolved, description: override };
 }
 
 /**
@@ -977,7 +995,7 @@ function followSchemaPointer(
  * `allOf`/`oneOf`/`anyOf` member (throws on cyclic or dangling refs).
  */
 function schemaTypes(
-  start: Record<string, unknown> | undefined,
+  start: Record<string, unknown> | boolean | undefined,
   componentSchemas: Record<string, unknown>,
   where: string
 ): string[] {
@@ -1023,8 +1041,17 @@ function parameterDoc(
 ): Omit<OperationQueryParam, 'name'> {
   const doc: Omit<OperationQueryParam, 'name'> = { required: !!p['required'] };
   if (typeof p['description'] === 'string') doc.description = p['description'];
-  if (p['example'] !== undefined) doc.example = structuredClone(p['example']);
-  const examples = p['examples'];
+  // Examples may live on the parameter or, for a `content` parameter, on its
+  // media type object. Both at once is ambiguous and throws.
+  const media = parameterMedia(p, where);
+  const hasOwn = p['example'] !== undefined || p['examples'] !== undefined;
+  const hasMedia = media !== undefined && (media['example'] !== undefined || media['examples'] !== undefined);
+  if (hasOwn && hasMedia) {
+    throw new Error(`${where}: parameter '${name}' declares examples on both the parameter and its media type`);
+  }
+  const src = hasMedia ? media! : p;
+  if (src['example'] !== undefined) doc.example = structuredClone(src['example']);
+  const examples = src['examples'];
   if (examples !== undefined) {
     if (!examples || typeof examples !== 'object' || Array.isArray(examples)) {
       throw new Error(`${where}: parameter '${name}' examples must be an object map`);
@@ -1138,17 +1165,29 @@ function collectReferencedSchemas(
  * The schema of a parameter: its `schema`, or the schema of its single
  * `content` media type. A `content` map without exactly one entry throws.
  */
-function parameterSchema(p: Record<string, unknown>, where: string): Record<string, unknown> | undefined {
+function parameterSchema(p: Record<string, unknown>, where: string): Record<string, unknown> | boolean | undefined {
+  const media = parameterMedia(p, where);
+  const schema = media !== undefined ? media['schema'] : p['schema'];
+  if (schema === undefined || typeof schema === 'boolean') return schema;
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
+    throw new Error(`${where}: parameter schema must be an object or a boolean schema`);
+  }
+  return schema as Record<string, unknown>;
+}
+
+/** The single media type object of a `content` parameter, or undefined without `content`. */
+function parameterMedia(p: Record<string, unknown>, where: string): Record<string, unknown> | undefined {
   const content = p['content'];
-  if (content === undefined) return p['schema'] as Record<string, unknown> | undefined;
+  if (content === undefined) return undefined;
   const entries = content && typeof content === 'object' ? Object.values(content as Record<string, unknown>) : [];
   if (entries.length !== 1) {
     throw new Error(`${where}: parameter content must have exactly one media type (got ${entries.length})`);
   }
   const media = entries[0];
-  return media && typeof media === 'object'
-    ? ((media as Record<string, unknown>)['schema'] as Record<string, unknown> | undefined)
-    : undefined;
+  if (!media || typeof media !== 'object' || Array.isArray(media)) {
+    throw new Error(`${where}: parameter media type must be an object`);
+  }
+  return media as Record<string, unknown>;
 }
 
 /** Top-level properties (name → declared types) of a body schema, through $ref/allOf/oneOf/anyOf. */
