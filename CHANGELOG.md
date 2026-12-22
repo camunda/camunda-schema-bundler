@@ -1,3 +1,10 @@
+# [2.9.0](https://github.com/camunda/camunda-schema-bundler/compare/v2.8.2...v2.9.0) (2026-12-22)
+
+
+### Features
+
+* accept the x-cli table hint in cluster specs ([#82](https://github.com/camunda/camunda-schema-bundler/issues/82)) ([2d9bd17](https://github.com/camunda/camunda-schema-bundler/commit/2d9bd17619314e3eecd3ef218a3355bff68f122b)), closes [#81](https://github.com/camunda/camunda-schema-bundler/issues/81)
+
 ## [2.8.2](https://github.com/camunda/camunda-schema-bundler/compare/v2.8.1...v2.8.2) (2026-12-22)
 
 
