@@ -1,3 +1,10 @@
+## [2.8.1](https://github.com/camunda/camunda-schema-bundler/compare/v2.8.0...v2.8.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **metadata:** forward parameter-level x- extensions in parameter docs ([#80](https://github.com/camunda/camunda-schema-bundler/issues/80)) ([01fc39b](https://github.com/camunda/camunda-schema-bundler/commit/01fc39ba436b3486b761218c2330388c1da8f8ce)), closes [#78](https://github.com/camunda/camunda-schema-bundler/issues/78)
+
 # [2.8.0](https://github.com/camunda/camunda-schema-bundler/compare/v2.7.0...v2.8.0) (2026-12-14)
 
 
