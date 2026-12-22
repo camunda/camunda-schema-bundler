@@ -1,3 +1,10 @@
+## [2.8.2](https://github.com/camunda/camunda-schema-bundler/compare/v2.8.1...v2.8.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **metadata:** carry parameter ref description overrides, boolean schemas and media-type examples ([#79](https://github.com/camunda/camunda-schema-bundler/issues/79)) ([889ddc9](https://github.com/camunda/camunda-schema-bundler/commit/889ddc95e7691c2e52d9f9128dfe919200d2825a)), closes [#77](https://github.com/camunda/camunda-schema-bundler/issues/77)
+
 ## [2.8.1](https://github.com/camunda/camunda-schema-bundler/compare/v2.8.0...v2.8.1) (2026-12-22)
 
 
