@@ -360,14 +360,19 @@ The rule:
    case as `resource`. If a collision remains, the bundle fails. With
    `error`, any collision of a derived name fails the bundle.
 4. `audience` is `"operator"` when `x-cli.audience: operator`, or when the
-   operation has no `x-cli` and is excluded from MCP (`x-mcp: false` or
+   operation has no `x-cli` (or one holding only `table`) and is excluded from MCP (`x-mcp: false` or
    `x-mcp.exclude: true`); otherwise `"public"`.
 5. `positional` is `x-cli.positional` (which must bind every path parameter
    and may name only path or query parameters or top-level request body
    fields; Path Item parameters are inherited), else the path parameters in
    the order their placeholders appear in the path.
 
-A malformed `x-cli` (unknown key, a string `command`, non-kebab words, an
+`x-cli.table` is a display hint for table output, not part of the naming
+rule: `{"columns": ["key", {"path": "spec.name", "header": "NAME"}]}`. Each
+column is a dotted item field path, or `{path, header?}`. The bundler validates
+it and passes it to `vendorExtensions` unchanged.
+
+A malformed `x-cli` (unknown key, a malformed `table`, a string `command`, non-kebab words, an
 unsupported `audience`, duplicate paths, a path that shadows a derived
 command) fails the bundle with a JSON pointer to the operation.
 

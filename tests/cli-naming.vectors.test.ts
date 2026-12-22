@@ -583,3 +583,49 @@ describe('cli neutral facts (options.facts)', () => {
     }
   });
 });
+
+describe('x-cli.table hint', () => {
+  const spec = (xCli?: unknown) => ({
+    paths: {
+      '/things': {
+        get: {
+          operationId: 'searchThings',
+          ...(xCli === undefined ? {} : { 'x-cli': xCli }),
+          'x-mcp': false,
+        },
+      },
+    },
+  });
+
+  it('accepts a valid hint and passes it to spec-metadata unchanged', () => {
+    const table = { columns: ['key', { path: 'spec.name', header: 'NAME' }, { path: 'state' }] };
+    const m = extractMetadata(spec({ table }), {}, 'h');
+    const op = m.operations.find((o) => o.operationId === 'searchThings')!;
+    expect(op.vendorExtensions?.['x-cli']).toEqual({ table });
+    // A display-only hint leaves naming and the x-mcp operator default alone.
+    expect(op.cli).toEqual(extractMetadata(spec(), {}, 'h').operations[0]!.cli);
+    expect(op.cli?.audience).toBe('operator');
+  });
+
+  it('leaves output unchanged without the hint', () => {
+    const m = extractMetadata(spec(), {}, 'h');
+    expect(m.operations[0]!.vendorExtensions).toEqual({ 'x-mcp': false });
+    expect(m.operations[0]!.cli?.audience).toBe('operator');
+  });
+
+  it.each([
+    ['not an object', 'cols', /x-cli\/table: x-cli\.table must be an object/],
+    ['unknown key', { columns: ['a'], width: 3 }, /x-cli\/table\/width: unknown x-cli\.table key 'width'/],
+    ['missing columns', {}, /x-cli\/table\/columns: x-cli\.table\.columns must be a non-empty array/],
+    ['empty columns', { columns: [] }, /x-cli\.table\.columns must be a non-empty array/],
+    ['column of wrong type', { columns: [3] }, /x-cli\/table\/columns\/0: x-cli\.table column must be a path or \{path, header\}/],
+    ['column without path', { columns: [{ header: 'H' }] }, /columns\/0\/path: x-cli\.table column needs a string path/],
+    ['unknown column key', { columns: [{ path: 'a', width: 2 }] }, /columns\/0\/width: unknown x-cli\.table column key 'width'/],
+    ['non-string header', { columns: [{ path: 'a', header: 1 }] }, /columns\/0\/header: x-cli\.table column header must be a string/],
+    ['empty path', { columns: [''] }, /x-cli\.table column path '' is not a dotted field path/],
+    ['empty path segment', { columns: ['a..b'] }, /x-cli\.table column path 'a\.\.b' is not a dotted field path/],
+  ])('rejects a malformed hint: %s', (_name, table, msg) => {
+    expect(() => extractMetadata(spec({ table }), {}, 'h')).toThrow(CliNamingError);
+    expect(() => extractMetadata(spec({ table }), {}, 'h')).toThrow(msg);
+  });
+});
