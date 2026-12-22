@@ -43,7 +43,7 @@ export interface OperationCli {
   aliases: string[][];
   /**
    * `"operator"` when `x-cli.audience` is `operator`, or when the operation
-   * has no `x-cli` and is excluded from MCP (`x-mcp: false` or
+   * has no `x-cli` (or one holding only `table`) and is excluded from MCP (`x-mcp: false` or
    * `x-mcp.exclude: true`). Otherwise `"public"`.
    */
   audience: 'public' | 'operator';
@@ -183,7 +183,7 @@ interface ParsedCliExt {
   positional: string[];
 }
 
-const CLI_EXT_KEYS = new Set(['command', 'aliases', 'audience', 'exclude', 'positional']);
+const CLI_EXT_KEYS = new Set(['command', 'aliases', 'audience', 'exclude', 'positional', 'table']);
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -196,11 +196,16 @@ function parseCliExt(ext: Record<string, unknown> | undefined, where: string): P
   };
   if (!ext || !('x-cli' in ext)) return c;
   const x = ext['x-cli'];
-  c.present = true;
   if (!isObject(x)) throw new CliNamingError(`${where}: x-cli must be an object`);
+  // A display-only hint (`table`) says nothing about naming or audience, so an
+  // `x-cli` holding only `table` must not switch off the x-mcp operator default.
+  c.present = Object.keys(x).length === 0 || Object.keys(x).some((k) => k !== 'table');
   for (const [k, v] of Object.entries(x)) {
     if (!CLI_EXT_KEYS.has(k)) throw new CliNamingError(`${where}: unknown x-cli key '${k}'`);
     switch (k) {
+      case 'table':
+        validateTableHint(v, `${where}/x-cli/table`);
+        break;
       case 'command':
         c.command = parseWordPath(v, `${where}/x-cli/command`, 'x-cli.command');
         break;
@@ -242,6 +247,50 @@ function parseCliExt(ext: Record<string, unknown> | undefined, where: string): P
     throw new CliNamingError(`${where}/x-cli/aliases: x-cli.aliases requires x-cli.command`);
   }
   return c;
+}
+
+/**
+ * Validate `x-cli.table`: `{ columns: [path | { path, header? }, ...] }`, where a
+ * path is a dotted item field path. Same shape d8ctl accepts. The hint is not
+ * interpreted here; it reaches `spec-metadata.json` unchanged through
+ * `vendorExtensions`.
+ */
+function validateTableHint(t: unknown, where: string): void {
+  if (!isObject(t)) throw new CliNamingError(`${where}: x-cli.table must be an object`);
+  for (const k of Object.keys(t)) {
+    if (k !== 'columns') throw new CliNamingError(`${where}/${escapePointer(k)}: unknown x-cli.table key '${k}'`);
+  }
+  const cols = t.columns;
+  if (!Array.isArray(cols) || cols.length === 0) {
+    throw new CliNamingError(`${where}/columns: x-cli.table.columns must be a non-empty array`);
+  }
+  cols.forEach((col, i) => {
+    const at = `${where}/columns/${i}`;
+    let path: string;
+    if (typeof col === 'string') {
+      path = col;
+    } else if (isObject(col)) {
+      for (const k of Object.keys(col)) {
+        if (k !== 'path' && k !== 'header') {
+          throw new CliNamingError(`${at}/${escapePointer(k)}: unknown x-cli.table column key '${k}'`);
+        }
+      }
+      if (typeof col.path !== 'string') throw new CliNamingError(`${at}/path: x-cli.table column needs a string path`);
+      path = col.path;
+      if ('header' in col && typeof col.header !== 'string') {
+        throw new CliNamingError(`${at}/header: x-cli.table column header must be a string`);
+      }
+    } else {
+      throw new CliNamingError(`${at}: x-cli.table column must be a path or {path, header}`);
+    }
+    if (!path.length || path.split('.').some((seg) => !seg.length)) {
+      throw new CliNamingError(`${at}: x-cli.table column path '${path}' is not a dotted field path`);
+    }
+  });
+}
+
+function escapePointer(k: string): string {
+  return k.replace(/~/g, '~0').replace(/\//g, '~1');
 }
 
 function parseWordPath(v: unknown, where: string, what: string): string[] {
