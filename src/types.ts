@@ -450,6 +450,12 @@ export interface OperationQueryParam {
   examples?: Record<string, unknown>;
   /** Parameter schema, deep-cloned; `$ref`s resolve against `SpecMetadata.schemas` (since 2.2.0). */
   schema?: Record<string, unknown>;
+  /**
+   * Vendor extensions declared on the parameter object itself (e.g.
+   * `x-added-in-version`), deep-cloned. Schema-level extensions stay on
+   * `schema`.
+   */
+  [extension: `x-${string}`]: unknown;
 }
 
 export interface OperationParameterDoc extends OperationQueryParam {
