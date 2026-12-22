@@ -221,3 +221,50 @@ describe('operation parameter docs and component schemas (#75)', () => {
     expect(m.schemas['Page']).toBeDefined();
   });
 });
+
+describe('parameter vendor extensions (#78)', () => {
+  function docsFor(param: Record<string, unknown>) {
+    const spec: Record<string, unknown> = {
+      openapi: '3.0.3',
+      paths: {
+        '/things/{thingKey}': {
+          get: {
+            operationId: 'getThing',
+            parameters: [param],
+            responses: { '204': { description: 'ok' } },
+          },
+        },
+      },
+      components: { schemas: {} },
+    };
+    const md = extractMetadata(spec, {}, 'h');
+    return md.operations.find((o) => o.operationId === 'getThing')!;
+  }
+
+  it('forwards parameter-level x- extensions (deep-cloned) to parameters[] and queryParams[]', () => {
+    const meta = { owner: 'team' };
+    const op = docsFor({
+      name: 'tenantId',
+      in: 'query',
+      'x-added-in-version': '8.9.0',
+      'x-meta': meta,
+      schema: { type: 'string', 'x-added-in-version': '8.8.0' },
+    });
+    expect(op.parameters[0]).toEqual({
+      name: 'tenantId',
+      in: 'query',
+      required: false,
+      'x-added-in-version': '8.9.0',
+      'x-meta': { owner: 'team' },
+      schema: { type: 'string', 'x-added-in-version': '8.8.0' },
+    });
+    expect(op.queryParams[0]['x-added-in-version']).toBe('8.9.0');
+    meta.owner = 'mutated';
+    expect(op.parameters[0]['x-meta']).toEqual({ owner: 'team' });
+  });
+
+  it('does not forward non-extension keys', () => {
+    const op = docsFor({ name: 'q', in: 'query', deprecated: true, schema: { type: 'string' } });
+    expect(op.parameters[0]).not.toHaveProperty('deprecated');
+  });
+});

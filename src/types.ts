@@ -451,6 +451,12 @@ export interface OperationQueryParam {
   /** Parameter schema, deep-cloned; `$ref`s resolve against `SpecMetadata.schemas` (since 2.2.0). */
   /** OpenAPI 3.1 boolean schemas (`true`/`false`) are kept as booleans. */
   schema?: Record<string, unknown> | boolean;
+  /**
+   * Vendor extensions declared on the parameter object itself (e.g.
+   * `x-added-in-version`), deep-cloned. Schema-level extensions stay on
+   * `schema`.
+   */
+  [extension: `x-${string}`]: unknown;
 }
 
 export interface OperationParameterDoc extends OperationQueryParam {

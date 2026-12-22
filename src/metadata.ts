@@ -1060,6 +1060,9 @@ function parameterDoc(
   }
   const schema = parameterSchema(p, where);
   if (schema !== undefined) doc.schema = structuredClone(schema);
+  for (const key of Object.keys(p)) {
+    if (key.startsWith('x-')) doc[key as `x-${string}`] = structuredClone(p[key]);
+  }
   return doc;
 }
 
